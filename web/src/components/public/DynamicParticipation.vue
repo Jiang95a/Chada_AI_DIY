@@ -255,7 +255,7 @@ async function submitText(raw?: string): Promise<void> {
     const next = await traceStore.applyText(activityId.value, props.domain, value)
     if (raw === undefined) input.value = ''
     await nextTick()
-    if (!openPath.value) openPath.value = next.sessionContext.availablePaths[0] ?? ''
+    openPath.value = next.sessionContext.availablePaths[0] ?? ''
     if (!previous.value) previous.value = traceStore.previousTrace(activityId.value)
   } catch {
     toast.pushToast('这句没能记下，请稍后再试', 'warn')

@@ -23,6 +23,7 @@ const changesOnly = ref(false)
 const loading = ref(false)
 
 /* ------------------------------ 让 AI 回看 ------------------------------ */
+const allowQuote = ref(false)
 const analyzing = ref(false)
 const analysis = ref<InsightAnalyzeResponse | null>(null)
 const analysisFailed = ref(false)
@@ -45,7 +46,10 @@ async function runAnalyze(): Promise<void> {
   analyzing.value = true
   analysisFailed.value = false
   try {
-    analysis.value = await analyzeInsight(30, { allowQuote: true })
+    analysis.value = null
+    const consent = allowQuote.value
+    allowQuote.value = false
+    analysis.value = await analyzeInsight(30, { allowQuote: consent })
   } catch {
     analysisFailed.value = true
   } finally {
@@ -167,7 +171,10 @@ onMounted(async () => {
         <div>
           <p class="trace-kicker">REVIEW · 让 AI 回看</p>
           <h2>把这段时间读一遍</h2>
-          <p class="trace-review-hint">只看你留下的记录，不做评估，也不替你下结论。</p>
+          <p class="trace-review-hint">默认只分析近 30 天的活动、时间和标签等信息。</p>
+          <label v-if="loggedIn && factCount" class="trace-review-hint">
+            <input v-model="allowQuote" type="checkbox" :disabled="analyzing" /> 本次也允许模型读取并引用摘要和变化记录
+          </label>
         </div>
         <button v-if="!loggedIn" type="button" class="trace-review-btn" disabled>
           登录后可跨设备回看

@@ -78,7 +78,8 @@ export async function fetchInsightFacts(days = 30): Promise<InsightFacts | null>
     )
     const data = readData<InsightFacts>(payload)
     if (!data || typeof data.periodStart !== 'string') return null
-    return mergeLocalToolRecords(data)
+    // 旧的浏览器共享记录没有账号归属，不能拼进登录账号的云端事实。
+    return data
   } catch {
     return null
   }
@@ -104,7 +105,7 @@ export async function analyzeInsight(
       method: 'POST',
       body: JSON.stringify({
         days,
-        allowQuote: options.allowQuote ?? true,
+        allowQuote: options.allowQuote ?? false,
         locale: 'zh-CN',
       }),
     },

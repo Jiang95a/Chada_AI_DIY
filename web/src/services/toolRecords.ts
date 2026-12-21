@@ -28,6 +28,16 @@ export interface ToolRecordInput {
   createdAtMs?: number
 }
 
+export function toolStorageKey(accountId: string | undefined, signedIn: boolean) {
+  if (signedIn && !accountId) return ''
+  return 'diy-campus:tools-trace:v2:' + (signedIn ? 'user:' + accountId : 'guest')
+}
+
+// 白名单构造，禁止从本地记录复制自由文本或标签。
+export function toolReceipt(type: ToolRecordInput['type'], createdAtMs: number): ToolRecordInput {
+  return { type, createdAtMs, title: type === 'energy' ? '能量牌局' : '想法捕捉' }
+}
+
 /** 新建。未登录会抛 401——调用方应 catch 并依赖本机记录。 */
 export async function createToolRecord(input: ToolRecordInput): Promise<ToolRecord> {
   return readData<ToolRecord>(

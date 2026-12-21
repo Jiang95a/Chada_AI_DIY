@@ -1,10 +1,4 @@
-import type {
-  ActivityDomain,
-  ParticipantTrace,
-  TraceParseResult,
-  TraceParser,
-  TraceTag,
-} from '@/types/trace'
+import type { ActivityDomain, ParticipantTrace, TraceParseResult, TraceParser, TraceTag } from '@/types/trace'
 
 /**
  * 前端规则引擎：把一段自由输入解析成标签 + 会话上下文。
@@ -237,14 +231,21 @@ function buildSummary(domain: ActivityDomain, primaryTags: string[], care: boole
   return domain === 'career' ? `这次你提到 ${list}，还在找下一步。` : `这次你提到 ${list}，想先缓一缓。`
 }
 
-export async function parseTrace(input: {
-  text: string
-  trace: ParticipantTrace
-}): Promise<TraceParseResult> {
+export async function parseTrace(input: { text: string; trace: ParticipantTrace }): Promise<TraceParseResult> {
   const text = input.text.trim()
   const domain = input.trace.domain
   const care = hasCareWords(text)
-  const matched = care ? [] : matchTags(text, domain)
+  const wantsQuiet =
+    !care &&
+    domain === 'mental' &&
+    /不想(?:再|去|和别人|跟别人)?(?:认识|社交|说话|聊天|交朋友|结伴)|想(?:自己|一个人)待/.test(text)
+  const rules = care ? [] : matchTags(text, domain)
+  const matched = wantsQuiet
+    ? [
+        ...MENTAL_RULES.filter((rule) => rule.tag === '想休息'),
+        ...rules.filter((rule) => !['想休息', '想认识人', '想表达'].includes(rule.tag)),
+      ]
+    : rules
   const now = Date.now()
 
   const freshTags: TraceTag[] = matched.map((rule) => ({
@@ -257,7 +258,7 @@ export async function parseTrace(input: {
   const currentTagNames = matched.map((rule) => rule.tag)
   const primary = currentTagNames[0] ?? mergedTags[mergedTags.length - 1]?.content ?? ''
   const summaryTagNames = [...currentTagNames, ...input.trace.tags.map((tag) => tag.content)].filter(
-    (name, index, all) => all.indexOf(name) === index
+    (name, index, all) => all.indexOf(name) === index && !(wantsQuiet && (name === '想认识人' || name === '想表达'))
   )
   const changedMind = /(其实|不是|但是|可是|换个|改主意|想了想|又觉得)/.test(text)
 
@@ -271,7 +272,7 @@ export async function parseTrace(input: {
         const picked = [...matched, ...previousRules].flatMap((rule) => rule.paths)
         const fallback = DEFAULT_PATHS[domain]
         const list = [...picked, ...fallback].filter((path, index, all) => all.indexOf(path) === index)
-        return list.slice(0, 4)
+        return list.filter((path) => !wantsQuiet || path !== 'company').slice(0, 4)
       })()
 
   const previousPrimary = input.trace.tags.filter((tag) => tag.source === 'auto').slice(-1)[0]?.content

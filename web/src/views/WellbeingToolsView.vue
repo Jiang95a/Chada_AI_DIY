@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { createToolRecord } from '@/services/toolRecords'
+import { createToolRecord, toolStorageKey, toolReceipt } from '@/services/toolRecords'
+import { getAccessToken } from '@/services/http'
+import { useAuthStore } from '@/stores/auth'
 
 type ToolName = 'energy' | 'thought'
 
@@ -23,7 +25,11 @@ interface EnergyCard {
 }
 
 const ENERGY_TOTAL = 5
-const TRACE_KEY = 'diy-campus:tools-trace:v1'
+const auth = useAuthStore()
+const entryToken = getAccessToken()
+const traceKey = computed(() => toolStorageKey(auth.user?.id, !!entryToken))
+const syncOnce = ref(false)
+const syncMessage = ref('')
 
 const energyCards: EnergyCard[] = [
   { id: 'rest', title: '吃饭和睡觉', note: '不是可选项', cost: 2, fixed: true },
@@ -75,18 +81,21 @@ let shakeTimer: number | undefined
 
 function readTraces(): ToolRecord[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(TRACE_KEY) || '[]') as unknown
+    if (!traceKey.value || getAccessToken() !== entryToken) return []
+    const parsed = JSON.parse(localStorage.getItem(traceKey.value) || '[]') as unknown
     return Array.isArray(parsed) ? (parsed.slice(0, 6) as ToolRecord[]) : []
   } catch {
     return []
   }
 }
 
-function persistTraces(): void {
+function persistTraces(): boolean {
   try {
-    localStorage.setItem(TRACE_KEY, JSON.stringify(traces.value.slice(0, 6)))
+    if (!traceKey.value || getAccessToken() !== entryToken) return false
+    localStorage.setItem(traceKey.value, JSON.stringify(traces.value.slice(0, 6)))
+    return true
   } catch {
-    // 本地存储不可用时只影响刷新后保留。
+    return false
   }
 }
 
@@ -122,34 +131,18 @@ function switchTool(name: ToolName): void {
 
 function addTrace(record: ToolRecord): void {
   traces.value = [record, ...traces.value].slice(0, 6)
-  persistTraces()
-  // 已登录时同步到后端（换设备也能看到）；未登录或后端不可用就只留本机。
-  // 刻意不 await、不弹错：保存动作在本地已经成功了，同步失败不该打扰用户。
-  void syncTraceToServer(record)
-}
-
-/**
- * 把一条工具记录同步到后端。
- *
- * <p>三条约束来自施工需求 2.1：
- * <ul>
- *   <li>已登录：写后端；失败再退回本机（本机那一份已经写了，这里只补云端）；</li>
- *   <li>未登录：401，静默忽略——<b>绝不能因为它阻断本地记录</b>；</li>
- *   <li>本机旧记录保留读取能力：不回写、不迁移，回看时由 mergeLocalToolRecords 合并。</li>
- * </ul>
- */
-async function syncTraceToServer(record: ToolRecord): Promise<void> {
-  try {
-    await createToolRecord({
-      type: record.type === '能量牌局' ? 'energy' : 'thought',
-      title: record.title,
-      summary: record.meta,
-      tags: Array.isArray(record.tags) ? record.tags : [],
-      createdAtMs: typeof record.at === 'number' && record.at > 0 ? record.at : Date.now(),
-    })
-  } catch {
-    // 未登录（401）/ 后端未就绪 / 网络失败：本机记录已经在了，这里什么都不做
-  }
+  syncMessage.value = persistTraces() ? '已保存到本机。' : '本机存储暂不可用，记录只保留在本页。'
+  const consent = syncOnce.value
+  syncOnce.value = false
+  const key = traceKey.value
+  if (!consent || !key || !entryToken || getAccessToken() !== entryToken) return
+  const receipt = toolReceipt(record.type === '能量牌局' ? 'energy' : 'thought', record.at ?? Date.now())
+  const current = () => key === traceKey.value && entryToken === getAccessToken() && traces.value[0]?.at === record.at
+  void createToolRecord(receipt).then(() => {
+    if(current()) syncMessage.value += ' 已同步工具名称和时间。'
+  }).catch(() => {
+    if(current()) syncMessage.value += ' 未能同步，请稍后重试。'
+  })
 }
 
 function setTargetReceiving(): void {
@@ -309,8 +302,12 @@ function clearThought(): void {
   }, 290)
 }
 
-onMounted(() => {
+watch(traceKey, () => {
+  syncOnce.value = false
+  syncMessage.value = ''
   traces.value = readTraces()
+}, { immediate: true })
+onMounted(() => {
   triggerEntrance()
 })
 
@@ -330,6 +327,9 @@ onBeforeUnmount(() => {
         <p class="lede">
           不用马上做决定。先把今天的电量摆上桌，看看哪些可以先放下；或者把一件事拆成事实、想法和感受。
         </p>
+        <label v-if="entryToken && traceKey" class="sync-choice">
+          <input v-model="syncOnce" type="checkbox" /> 下次保存时，仅同步工具名称和时间到我的账号
+        </label>
         <div class="tool-switch" role="tablist" aria-label="选择工具">
           <button
             id="tools-energy-tab"
@@ -605,7 +605,7 @@ onBeforeUnmount(() => {
               <p>{{ record.meta }}</p>
             </article>
           </div>
-          <footer class="rail-foot">工具记录只保存在当前浏览器 · 不上传原文</footer>
+          <footer class="rail-foot" role="status">{{ syncMessage || '本机保留最近 6 条记录，填写内容不会上传。' }}</footer>
         </aside>
       </div>
     </div>
@@ -708,6 +708,8 @@ onBeforeUnmount(() => {
   line-height: 1.9;
 }
 
+.sync-choice {display:flex;align-items:center;gap:9px;font-size:14px;color:var(--ink-700);margin:14px 0}
+.sync-choice input {width:17px;height:17px;accent-color:var(--primary)}
 .tool-switch {
   display: grid;
   margin-top: 42px;
