@@ -10,6 +10,7 @@ const projectStore = useProjectStore()
 const toast = useToast()
 const activities = ref<PublicActivitySummary[]>([])
 const loading = ref(true)
+const offline = ref(false)
 const error = ref('')
 const search = ref('')
 const type = ref('全部')
@@ -53,6 +54,7 @@ function updatedLabel(value?: string): string {
 
 async function load(): Promise<void> {
   loading.value = true
+  offline.value = false
   error.value = ''
   try {
     const remote = await listPublicActivities({ pageSize: 50 })
@@ -62,8 +64,8 @@ async function load(): Promise<void> {
       )
     )
     activities.value = wellbeing
-    if (!wellbeing.length) throw new Error('当前没有心理主题活动')
   } catch (err) {
+    offline.value = true
     const fallback = projectStore.projects.filter((project) => project.status === 'published')
     activities.value = fallback.map((project) => ({
       slug: project.publicSlug || project.document.slug,
@@ -102,7 +104,7 @@ onMounted(load)
         <p>不需要做很多准备，也不用强迫自己表现积极。看看最近有哪些心理社团活动，按自己的节奏参与。</p>
         <div>
           <RouterLink to="/resources"><Icon name="help" :size="15" />先看看心理资源</RouterLink>
-          <span><i />本周持续更新</span>
+          <RouterLink to="/experience">体验活动沙盘</RouterLink>
         </div>
       </div>
       <div class="hero-motif" aria-hidden="true">
@@ -113,6 +115,10 @@ onMounted(load)
       </div>
     </section>
 
+    <p v-if="offline" role="status" class="data-origin">
+      活动服务暂时不可用。以下是本机缓存或示例，无法确认实际报名情况。
+      <button type="button" @click="load">重新连接</button>
+    </p>
     <section class="discover-panel">
       <label class="campus-search">
         <Icon name="search" :size="16" />

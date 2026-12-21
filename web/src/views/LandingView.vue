@@ -12,6 +12,7 @@ import { coverForProject, uniqueCoversForProjects } from '@/utils/projectCover'
 const projectStore = useProjectStore()
 const activities = ref<PublicActivitySummary[]>([])
 const activitiesLoading = ref(true)
+const offline = ref(false)
 
 const visibleActivities = computed(() => activities.value.slice(0, 3))
 const activityCovers = computed(() =>
@@ -91,10 +92,11 @@ async function loadActivities(): Promise<void> {
     )
     activities.value = relevant
   } catch {
+    offline.value = true
     activities.value = []
   }
 
-  if (!activities.value.length) {
+  if (offline.value) {
     const local = projectStore.projects
       .filter((project) => project.status === 'published')
       .map((project) => ({
@@ -174,6 +176,9 @@ onMounted(() => {
         <RouterLink to="/campus">查看全部 <Icon name="arrow-right" :size="15" /></RouterLink>
       </header>
 
+      <p v-if="offline" class="data-origin">
+        未连接到活动服务，当前仅展示本机缓存或示例。<RouterLink to="/campus">去活动广场重试</RouterLink>
+      </p>
       <p v-if="activitiesLoading" class="activity-empty">正在加载近期活动…</p>
 
       <div

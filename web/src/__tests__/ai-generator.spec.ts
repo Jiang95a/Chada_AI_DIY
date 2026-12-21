@@ -63,9 +63,12 @@ describe('心晴模板与 AI 生成页面', () => {
     // 点一下不会同步渲染：动态 import 还没 resolve 时 DOM 是空的。
     // 单靠 flushPromises 只能冲掉微任务，等不到模块加载完成，
     // 所以这里必须用 waitFor 重试到组件真正挂上为止。
-    await vi.waitFor(() => {
-      expect(wrapper.find('.ai-page').exists()).toBe(true)
-    })
+    await vi.waitFor(
+      () => {
+        expect(wrapper.find('.ai-page').exists()).toBe(true)
+      },
+      { timeout: 4000 }
+    )
 
     expect(wrapper.text()).toContain('让 AI 一起构思心晴活动')
 

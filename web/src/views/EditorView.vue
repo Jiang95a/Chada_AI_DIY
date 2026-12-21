@@ -32,6 +32,7 @@ const projectStore = useProjectStore()
 const toast = useToast()
 const { doc, currentPage, blockCount, saving, savedAt, canUndo, canRedo, issueSummary } = storeToRefs(store)
 
+const mobilePane = ref('canvas')
 const leftTab = ref<LeftTab>('pages')
 const rightTab = ref<RightTab>('props')
 const createOpen = ref(false)
@@ -182,6 +183,7 @@ async function useTemplate(id: string): Promise<void> {
 }
 
 function requestPalette(): void {
+  mobilePane.value = 'left'
   leftTab.value = 'components'
 }
 
@@ -272,7 +274,22 @@ onBeforeUnmount(() => {
       </div>
     </header>
 
-    <div class="editor-layout">
+    <nav class="editor-panes" aria-label="编辑工作区">
+      <button
+        v-for="item in [
+          { key: 'left', label: '页面与组件' },
+          { key: 'canvas', label: '活动画布' },
+          { key: 'right', label: '属性与 AI' },
+        ]"
+        :key="item.key"
+        type="button"
+        :aria-pressed="mobilePane === item.key"
+        @click="mobilePane = item.key"
+      >
+        {{ item.label }}
+      </button>
+    </nav>
+    <div class="editor-layout" :data-pane="mobilePane">
       <aside class="editor-left">
         <div class="editor-side-tabs">
           <button type="button" :class="{ 'is-active': leftTab === 'pages' }" @click="leftTab = 'pages'">页面</button>
@@ -401,5 +418,147 @@ onBeforeUnmount(() => {
   border: 0;
   cursor: pointer;
   min-height: 44px;
+}
+.editor-panes {
+  display: none;
+}
+.editor-shell {
+  min-width: 0;
+}
+.editor-shell .editor-top-actions button,
+.editor-shell .editor-back-link {
+  font-size: 13px;
+  white-space: nowrap;
+  min-height: 38px;
+}
+.editor-shell .editor-project-copy span,
+.editor-shell .editor-statusbar,
+.editor-shell .editor-canvas-toolbar {
+  font-size: 12px;
+}
+.editor-shell .editor-canvas-stage {
+  background-color: var(--surface-soft);
+  background-image: radial-gradient(#7e9ca639 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+@media (max-width: 1159px) {
+  .editor-shell {
+    height: 100dvh;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .editor-shell .editor-topbar {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 8px 12px;
+  }
+  .editor-project-area,
+  .editor-project-copy {
+    min-width: 0;
+  }
+  .editor-project-copy {
+    flex: 1;
+  }
+  .editor-shell .editor-project-copy input {
+    max-width: 100%;
+    width: 100%;
+  }
+  .editor-shell .editor-top-actions {
+    grid-column: 1/-1;
+    gap: 4px;
+    overflow-x: auto;
+    justify-content: flex-start;
+  }
+  .editor-shell .editor-top-actions button {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 12px;
+  }
+  .editor-shell .editor-history button {
+    width: 38px;
+    height: 38px;
+  }
+  .editor-shell .editor-logo {
+    display: none;
+  }
+  .editor-panes {
+    display: flex;
+    justify-content: center;
+    gap: 4px;
+    background: var(--surface);
+    padding: 5px;
+    border-bottom: 1px solid var(--line);
+  }
+  .editor-panes button {
+    border: 0;
+    color: var(--ink);
+    background: transparent;
+    border-radius: 10px;
+    flex: 1;
+    font-size: 14px;
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .editor-panes button[aria-pressed='true'] {
+    background: var(--primary);
+    color: #fff;
+  }
+  .editor-shell .editor-layout {
+    display: block;
+    min-height: 0;
+    height: auto;
+    flex: 1;
+  }
+  .editor-layout > :is(.editor-left, .editor-right, .editor-workspace) {
+    height: 100%;
+    width: 100%;
+    min-height: 0;
+    max-width: none;
+  }
+  .editor-layout:not([data-pane='canvas']) .editor-workspace,
+  .editor-layout:not([data-pane='left']) .editor-left,
+  .editor-layout:not([data-pane='right']) .editor-right {
+    display: none;
+  }
+  .editor-shell .editor-canvas-stage {
+    padding: 10px;
+    overflow: auto;
+    min-height: 0;
+  }
+  .editor-shell .editor-canvas-stage :deep(.phone) {
+    max-width: calc(100% - 20px);
+    min-width: 0;
+  }
+  .editor-shell .editor-canvas-toolbar {
+    padding: 6px 12px;
+  }
+  .editor-shell .editor-canvas-toolbar > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .editor-shell .editor-statusbar {
+    padding: 0 10px;
+    font-size: 11px;
+    flex-shrink: 0;
+  }
+  .editor-shell .editor-studio-panel {
+    overflow: auto;
+    min-height: 0;
+  }
+}
+@media (max-width: 480px) {
+  .editor-shell .editor-top-actions button {
+    font-size: 12px;
+    padding: 0 8px;
+  }
+  .editor-top-actions :deep(svg) {
+    display: none;
+  }
+  .editor-shell .editor-history button {
+    width: 30px;
+  }
 }
 </style>

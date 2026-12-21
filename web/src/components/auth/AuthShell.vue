@@ -7,13 +7,7 @@ defineProps<{
 
 <template>
   <main class="auth-page">
-    <div class="auth-lines" aria-hidden="true">
-      <i class="auth-line auth-line--h" />
-      <i class="auth-line auth-line--v" />
-      <i class="auth-dot auth-dot--one" />
-      <i class="auth-dot auth-dot--two" />
-      <i class="auth-dot auth-dot--three" />
-    </div>
+    <aside class="auth-land"><img :src="'/island.webp'" alt="心屿灯塔与小屋" /></aside>
 
     <section class="auth-shell">
       <div class="auth-logo">
@@ -23,6 +17,9 @@ defineProps<{
       <h1>{{ title }}</h1>
       <p class="auth-copy">{{ description }}</p>
       <slot />
+      <nav class="auth-return">
+        <RouterLink to="/">← 返回首页</RouterLink><RouterLink to="/experience">免登录体验沙盘 ↗</RouterLink>
+      </nav>
     </section>
   </main>
 </template>
@@ -34,62 +31,8 @@ defineProps<{
   min-height: 100vh;
   overflow: hidden;
   padding: 28px;
-  background:
-    radial-gradient(circle at 50% 48%, rgb(72 111 94 / 5%), transparent 36%),
-    var(--bg);
+  background: radial-gradient(circle at 50% 48%, rgb(72 111 94 / 5%), transparent 36%), var(--bg);
   place-items: center;
-}
-
-.auth-lines {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.auth-line {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  display: block;
-  background: var(--brand-200);
-  opacity: 0.55;
-}
-
-.auth-line--h {
-  width: min(980px, 86vw);
-  height: 1px;
-  transform: translate(-50%, -50%);
-}
-
-.auth-line--v {
-  width: 1px;
-  height: min(720px, 80vh);
-  transform: translate(-50%, -50%);
-}
-
-.auth-dot {
-  position: absolute;
-  display: block;
-  width: 7px;
-  height: 7px;
-  border: 1px solid var(--brand-300);
-  border-radius: 50%;
-  background: var(--bg);
-}
-
-.auth-dot--one {
-  top: 18%;
-  left: 58%;
-}
-
-.auth-dot--two {
-  top: 44%;
-  left: 12%;
-}
-
-.auth-dot--three {
-  right: 13%;
-  bottom: 19%;
 }
 
 .auth-shell {

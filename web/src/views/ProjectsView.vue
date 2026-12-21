@@ -208,15 +208,15 @@ async function confirmDelete(): Promise<void> {
 <template>
   <WorkspaceShell>
     <main id="overview" class="dashboard-page studio-dashboard">
+      <p v-if="projectStore.remoteError" class="data-origin" role="status">
+        未能连接项目服务。当前展示本机缓存或示例，参与人数仅供预览。
+      </p>
       <section class="dashboard-heading">
         <div class="dashboard-heading__copy">
           <h1>运营概览</h1>
-          <p>把活动安排、参与状态与转介待办放在同一张安静的工作桌上。</p>
+          <p>查看活动进度和报名情况，或从一份新方案开始。</p>
           <div class="dashboard-heading__actions">
-            <span class="dashboard-period">
-              <Icon name="calendar" :size="15" />
-              本周运营节奏
-            </span>
+            <RouterLink to="/ai" class="dashboard-period"><Icon name="spark" :size="16" /> AI 策划活动</RouterLink>
             <RouterLink class="app-button app-button--primary" to="/projects/new">
               <Icon name="plus" :size="16" />
               发起心晴活动
@@ -303,9 +303,9 @@ async function confirmDelete(): Promise<void> {
         </div>
 
         <div v-if="projectStore.remoteLoading && projectStore.projects.length === 0" class="project-empty-state">
-              <span><Icon name="layers" :size="22" /></span>
-              <strong>正在加载心晴活动</strong>
-              <p>正在同步运营数据，请稍候。</p>
+          <span><Icon name="layers" :size="22" /></span>
+          <strong>正在加载心晴活动</strong>
+          <p>正在同步运营数据，请稍候。</p>
         </div>
 
         <div v-else class="project-grid">

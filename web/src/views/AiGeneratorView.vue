@@ -165,8 +165,7 @@ onMounted(async () => {
   const queryPrompt = typeof route.query.prompt === 'string' ? route.query.prompt : ''
   if (queryPrompt) prompt.value = queryPrompt
   await refreshStatus()
-  await nextTick()
-  textareaRef.value?.focus()
+  if (queryPrompt) textareaRef.value?.focus({ preventScroll: true })
 })
 </script>
 
