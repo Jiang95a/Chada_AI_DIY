@@ -5,7 +5,6 @@ import Icon from '@/components/ui/Icon.vue'
 import { getAccessToken } from '@/services/http'
 import { usePreferences, type ThemePreference } from '@/composables/usePreferences'
 import { useToast } from '@/composables/useToast'
-import atmosphereImage from '@/assets/photos/activity-garden.jpg'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,12 +20,7 @@ const themeOptions: Array<{ value: ThemePreference; label: string }> = [
   { value: 'butter', label: '奶油黄' },
   { value: 'sky', label: '晴空蓝' },
 ]
-const themeLabel = computed(
-  () => themeOptions.find((item) => item.value === theme.value)?.label ?? '鼠尾草绿'
-)
-const showAtmosphere = computed(() =>
-  ['/', '/campus', '/tools', '/resources', '/about', '/trace'].includes(route.path)
-)
+const themeLabel = computed(() => themeOptions.find((item) => item.value === theme.value)?.label ?? '鼠尾草绿')
 
 function goWorkspace(): void {
   void router.push(authenticated.value ? '/projects' : { path: '/login', query: { redirect: '/projects' } })
@@ -43,9 +37,7 @@ function cycleTheme(): void {
 
 <template>
   <div class="public-shell">
-    <div v-if="showAtmosphere" class="public-atmosphere" aria-hidden="true">
-      <img :src="atmosphereImage" alt="" />
-    </div>
+    <a class="skip-content" href="#content">跳到正文</a>
     <header class="public-nav">
       <RouterLink class="public-brand" to="/">
         <span><i /><b /></span>
@@ -86,7 +78,7 @@ function cycleTheme(): void {
       </div>
     </header>
 
-    <slot />
+    <div id="content" tabindex="-1"><slot /></div>
 
     <nav class="public-mobile-nav" aria-label="移动端公共导航">
       <RouterLink to="/" :class="{ 'is-active': route.path === '/' }"><Icon name="home" :size="17" />首页</RouterLink>
@@ -132,63 +124,25 @@ function cycleTheme(): void {
 
 <style scoped>
 .public-shell {
-  --public-card: color-mix(in srgb, var(--brand-100) 52%, var(--surface));
-  position: relative;
   min-height: 100vh;
-  padding-top: 96px;
-  background: transparent;
+  padding-top: 76px;
+  background: var(--bg);
 }
-
-.public-atmosphere {
+.skip-content {
   position: fixed;
-  inset: 0;
-  z-index: 0;
-  overflow: hidden;
-  pointer-events: none;
+  z-index: 120;
+  left: 12px;
+  top: -80px;
+  padding: 12px 22px;
+  background: white;
+  border-radius: 10px;
 }
-
-.public-atmosphere img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 42%;
-  opacity: 1;
-  filter: none;
+.skip-content:focus {
+  top: 10px;
 }
-
-.public-atmosphere::after {
-  display: none;
+#content {
+  scroll-margin-top: 80px;
 }
-
-.public-shell > :not(.public-atmosphere):not(.public-nav):not(.public-mobile-nav) {
-  position: relative;
-  z-index: 1;
-}
-
-/* 卡片底色保留，但留出一点透明度，背景图不会完全被盖住。 */
-.public-shell :deep(.campus-page),
-.public-shell :deep(.resources-page),
-.public-shell :deep(.about-page),
-.public-shell :deep(.trace-page),
-.public-shell :deep(.tools-page .page) {
-  width: min(1280px, calc(100% - 36px));
-  margin: 18px auto 0;
-  padding-inline: clamp(24px, 4vw, 56px);
-  background: var(--public-card);
-}
-
-@media (max-width: 820px) {
-  .public-shell :deep(.campus-page),
-  .public-shell :deep(.resources-page),
-  .public-shell :deep(.about-page),
-  .public-shell :deep(.trace-page),
-  .public-shell :deep(.tools-page .page) {
-    width: calc(100% - 24px);
-    margin-top: 12px;
-    padding-inline: 18px;
-  }
-}
-
 .public-nav {
   position: fixed;
   z-index: 50;
@@ -217,32 +171,10 @@ function cycleTheme(): void {
 }
 
 .public-brand > span {
-  position: relative;
-  display: grid;
-  width: 42px;
-  height: 42px;
-  border-radius: 50% 50% 46% 54%;
-  background: var(--brand-400);
-  place-items: center;
+  width: 39px;
+  height: 39px;
+  background: url('/heart-island.svg') center/contain no-repeat;
 }
-
-.public-brand > span i,
-.public-brand > span b {
-  position: absolute;
-  width: 16px;
-  height: 8px;
-  border: 1.5px solid #fff;
-  border-radius: 50%;
-}
-
-.public-brand > span i {
-  transform: translate(-5px, -2px) rotate(-28deg);
-}
-
-.public-brand > span b {
-  transform: translate(5px, 3px) rotate(-28deg);
-}
-
 .public-brand > div {
   display: flex;
   flex-direction: column;
@@ -473,6 +405,109 @@ function cycleTheme(): void {
 
   .public-footer-links {
     flex-wrap: wrap;
+  }
+}
+.public-nav {
+  inset: 0 0 auto;
+  min-height: 76px;
+  width: 100%;
+  padding-inline: max(5vw, calc((100vw - 1320px) / 2));
+  transform: none;
+  border: 0;
+  border-bottom: 1px solid #134b5812;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: none;
+}
+.public-brand strong {
+  font-size: 19px;
+  letter-spacing: 0.035em;
+}
+.public-brand small {
+  display: none;
+}
+.public-workspace {
+  padding-inline: 19px;
+  min-height: 44px;
+  background: var(--primary);
+  color: white;
+  font-size: 14px;
+  font-weight: 550;
+}
+.public-theme {
+  width: 44px;
+  height: 44px;
+  background: transparent;
+}
+.public-nav nav {
+  gap: clamp(12px, 2.2vw, 40px);
+}
+.public-nav nav a {
+  min-height: 44px;
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--ink-700);
+  font-weight: 500;
+}
+.public-nav nav a.is-active {
+  font-weight: 700;
+  color: var(--brand-700);
+}
+.public-nav nav a :deep(svg) {
+  display: none;
+}
+.public-footer {
+  margin: 0 auto;
+  padding: 46px max(5vw, calc((100vw - 1320px) / 2));
+  width: 100%;
+  max-width: none;
+  border-radius: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.public-mobile-nav {
+  border-radius: 22px;
+  box-shadow: 0 6px 28px #143b4933;
+}
+.public-mobile-nav a {
+  border-radius: 15px;
+  font-size: 12px;
+}
+.public-mobile-nav a.is-active {
+  background: var(--primary);
+  color: white;
+}
+@media (max-width: 1010px) {
+  .public-nav {
+    gap: 8px;
+    padding-inline: 2vw;
+  }
+  .public-nav nav {
+    gap: 10px;
+  }
+  .public-brand strong {
+    font-size: 17px;
+  }
+  .public-workspace {
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 820px) {
+  .public-nav {
+    min-height: 64px;
+    padding-inline: 16px;
+  }
+  .public-shell {
+    padding-top: 64px;
+  }
+  .public-footer {
+    padding-bottom: 110px;
+  }
+  .public-footer-links {
+    gap: 14px;
+  }
+  .public-mobile-nav {
+    bottom: max(9px, env(safe-area-inset-bottom));
   }
 }
 </style>
