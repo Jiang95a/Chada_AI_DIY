@@ -154,6 +154,23 @@ class InsightAnalysisServiceTest {
     }
 
     @Test
+    void rejectsDateTitlePairsAssembledFromDifferentEvents() {
+        String raw = okJson().replace("2026-10-12", "2026-10-18");
+        Dtos.InsightBodyDto body = service.validate(raw, sampleFacts(), true);
+        assertNotNull(body);
+        assertEquals(1, body.findings().get(0).evidence().size());
+        assertEquals("社团招新", body.findings().get(0).evidence().get(0).activityTitle());
+    }
+
+    @Test
+    void stripsQuoteBorrowedFromAnotherEvent() {
+        String raw = okJson().replace("期末压力很大", "今天说出来了，轻一点");
+        Dtos.InsightBodyDto body = service.validate(raw, sampleFacts(), true);
+        assertNotNull(body);
+        assertNull(body.findings().get(0).evidence().get(0).quote());
+    }
+
+    @Test
     void stripsQuoteThatIsNotFromFacts() {
         String raw = okJson().replace("\"期末压力很大\"", "\"我昨天说我恨这个世界\"");
         Dtos.InsightBodyDto body = service.validate(raw, sampleFacts(), true);

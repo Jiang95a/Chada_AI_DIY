@@ -22,7 +22,6 @@ import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -53,7 +52,7 @@ public class InsightAnalysisService {
     private static final Logger log = LoggerFactory.getLogger(InsightAnalysisService.class);
 
     /** 提示词版本。改提示词必须改这个串，否则缓存与复现记录会指错。 */
-    static final String PROMPT_VERSION = "review-v1";
+    static final String PROMPT_VERSION = "review-v2";
 
     private static final int MAX_DAYS = 365;
     private static final int DEFAULT_DAYS = 30;
@@ -111,7 +110,7 @@ public class InsightAnalysisService {
         rateLimit(userId);
 
         int days = clampDays(request == null ? null : request.days());
-        boolean allowQuote = request == null || request.allowQuote() == null || request.allowQuote();
+        boolean allowQuote = request != null && Boolean.TRUE.equals(request.allowQuote());
 
         // 事实由服务端按 token 重新聚合：前端传什么都改变不了这份数据
         Dtos.InsightFactsDto facts = insightService.facts(days);
@@ -386,9 +385,7 @@ public class InsightAnalysisService {
             return null;
         }
 
-        Map<String, String> knownDates = knownDates(facts);
-        Set<String> knownTitles = knownTitles(facts);
-        List<String> quotable = quotableTexts(facts);
+        Map<EvidenceKey, List<String>> sources = evidenceSources(facts);
 
         List<Dtos.InsightFindingDto> findings = new ArrayList<>();
         JsonNode findingsNode = root.get("findings");
@@ -410,7 +407,8 @@ public class InsightAnalysisService {
                         }
                         String at = normalizeDate(safe(item.path("at").asText("")));
                         String activityTitle = cut(safe(item.path("activityTitle").asText("")), 80);
-                        if (at == null || !knownDates.containsKey(at) || !knownTitles.contains(activityTitle)) {
+                        List<String> quotable = sources.get(new EvidenceKey(at, activityTitle));
+                        if (at == null || activityTitle.isBlank() || quotable == null) {
                             continue;
                         }
                         String quote = "";
@@ -503,48 +501,20 @@ public class InsightAnalysisService {
         return null;
     }
 
-    private Map<String, String> knownDates(Dtos.InsightFactsDto facts) {
-        Map<String, String> dates = new java.util.LinkedHashMap<>();
+    private record EvidenceKey(String day, String activityTitle) {}
+
+    // 每条引文只能来自该日期和活动的事件。保留同日同活动下的多条记录。
+    private Map<EvidenceKey, List<String>> evidenceSources(Dtos.InsightFactsDto facts) {
+        Map<EvidenceKey, List<String>> sources = new java.util.HashMap<>();
         for (Dtos.InsightEventDto event : facts.events()) {
-            dates.put(dateOf(event.at()), event.activityTitle());
+            EvidenceKey key = new EvidenceKey(dateOf(event.at()), event.activityTitle());
+            List<String> texts = sources.computeIfAbsent(key, ignored -> new ArrayList<>());
+            if (event.summary() != null) texts.add(event.summary());
+            if (event.change() != null) texts.add(event.change());
         }
-        return dates;
+        return sources;
     }
 
-    private Set<String> knownTitles(Dtos.InsightFactsDto facts) {
-        Set<String> titles = new LinkedHashSet<>();
-        for (Dtos.InsightEventDto event : facts.events()) {
-            if (event.activityTitle() != null && !event.activityTitle().isBlank()) {
-                titles.add(event.activityTitle());
-            }
-        }
-        for (Dtos.InsightActivityDto activity : facts.activities()) {
-            if (activity.activityTitle() != null && !activity.activityTitle().isBlank()) {
-                titles.add(activity.activityTitle());
-            }
-        }
-        return titles;
-    }
-
-    private List<String> quotableTexts(Dtos.InsightFactsDto facts) {
-        List<String> texts = new ArrayList<>();
-        for (Dtos.InsightEventDto event : facts.events()) {
-            if (event.summary() != null) {
-                texts.add(event.summary());
-            }
-            if (event.change() != null) {
-                texts.add(event.change());
-            }
-        }
-        for (Dtos.InsightActivityDto activity : facts.activities()) {
-            if (activity.summary() != null) {
-                texts.add(activity.summary());
-            }
-        }
-        return texts;
-    }
-
-    /** 引用必须是原文片段：命中任何一条素材即可，防止模型自己编一句「用户说过」。 */
     private boolean isQuotable(String quote, List<String> sources) {
         for (String source : sources) {
             if (source.contains(quote)) {
@@ -610,7 +580,7 @@ public class InsightAnalysisService {
      * 命中一份带原话的缓存——那是实打实的隐私泄漏，不是体验问题。
      */
     private String factsHash(Dtos.InsightFactsDto facts, boolean allowQuote) {
-        return Ids.sha256(factsAsPromptJson(facts, allowQuote).toString());
+        return Ids.sha256(PROMPT_VERSION + ":" + allowQuote + ":" + factsAsPromptJson(facts, allowQuote));
     }
 
     private void saveRun(String userId, Dtos.InsightFactsDto facts, int days, boolean allowQuote,
