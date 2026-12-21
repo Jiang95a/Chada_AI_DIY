@@ -130,8 +130,8 @@ onMounted(() => {
           <RouterLink class="hero-primary" to="/campus">
             发现近期活动 <Icon name="arrow-right" :size="17" />
           </RouterLink>
-          <button type="button" @click="router.push('/trace')">
-            <Icon name="clock" :size="16" />看看我的轨迹
+          <button type="button" @click="router.push('/experience')">
+            <Icon name="layers" :size="16" />体验活动沙盘
           </button>
         </div>
         <div class="hero-trust">

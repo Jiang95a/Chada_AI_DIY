@@ -12,6 +12,11 @@ export const publicRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/LandingView.vue'),
       },
       {
+        path: 'experience',
+        name: 'journey',
+        component: () => import('@/views/JourneyView.vue'),
+      },
+      {
         path: 'campus',
         name: 'campus-activities',
         component: () => import('@/views/CampusActivitiesView.vue'),

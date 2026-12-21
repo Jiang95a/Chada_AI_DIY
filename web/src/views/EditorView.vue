@@ -38,6 +38,13 @@ const createOpen = ref(false)
 const createTab = ref<CreateTab>('ai')
 const previewOpen = ref(false)
 const publishOpen = ref(false)
+import RehearsalBoard from '@/components/RehearsalBoard.vue'
+const rehearsal = ref<HTMLDialogElement>()
+function acceptRehearsal(pages: Doc['pages']) {
+  store.applyDoc({ ...store.doc, pages }, true)
+  rehearsal.value?.close()
+  toast.pushToast('草稿已更新，可在编辑器撤销', 'success')
+}
 const auditOpen = ref(false)
 const deviceWidth = ref(390)
 const activeProjectId = ref('')
@@ -247,6 +254,9 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="editor-top-actions">
+        <button class="editor-preview-link" type="button" @click="rehearsal?.showModal()">
+          <Icon name="layers" :size="15" />沙盘
+        </button>
         <button class="editor-preview-link" type="button" @click="auditOpen = true">
           <Icon name="check-circle" :size="15" />质量检查
         </button>
@@ -360,6 +370,36 @@ onBeforeUnmount(() => {
       :base-revision="draftRevision"
       @close="publishOpen = false"
     />
+    <dialog ref="rehearsal" class="rehearsal-dialog" aria-label="报名路径预演">
+      <form method="dialog"><button>关闭 ×</button></form>
+      <RehearsalBoard :title="doc.title" :pages="doc.pages" @apply="acceptRehearsal" />
+    </dialog>
     <AuditModal :open="auditOpen" @close="auditOpen = false" />
   </main>
 </template>
+<style scoped>
+.rehearsal-dialog {
+  box-sizing: border-box;
+  width: min(980px, 96vw);
+  max-height: 90dvh;
+  margin: auto;
+  border: 0;
+  border-radius: 22px;
+  background: var(--surface);
+  padding: clamp(14px, 3vw, 40px);
+  color: var(--ink-900);
+}
+.rehearsal-dialog::backdrop {
+  background: #0c243490;
+  backdrop-filter: blur(5px);
+}
+.rehearsal-dialog form {
+  text-align: right;
+}
+.rehearsal-dialog button {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  min-height: 44px;
+}
+</style>
