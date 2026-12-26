@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue'
+import { onMounted, onBeforeUnmount, ref, watch, nextTick } from 'vue'
 import type { mountIsland } from './island'
+const props = defineProps<{ night: boolean; paused: boolean }>()
 const canvas = ref<HTMLCanvasElement>()
 const ready = ref(false)
-const points = ref([
+const stillPoints = [
   [34, 39],
   [62, 12],
   [53, 84],
-])
+  [62, 25],
+]
+const points = ref(stillPoints)
 const pins = [
   ['活动沙盘', '/experience'],
   ['心理资源', '/resources'],
   ['我的轨迹', '/trace'],
-]
+] as const
 const stops = [
   {
     name: '林间小屋',
@@ -24,39 +27,50 @@ const stops = [
   { name: '回声码头', detail: '沿着时间线，回看自己留下的活动记录。', url: '/trace', action: '查看成长航线' },
 ]
 const focus = ref(-1)
-let blend = 0
-let moving = 0
+const nav = ref<HTMLElement>()
+let blend = 0,
+  moving = 0,
+  frame = 0,
+  angle = -0.28
+let stage: ReturnType<typeof mountIsland> | undefined
+let observer: ResizeObserver | undefined
+let disposed = false,
+  contextLost = false
+let pointer: number | undefined,
+  start = 0
+function paint() {
+  if (!stage || contextLost || disposed || frame) return
+  frame = requestAnimationFrame(() => {
+    frame = 0
+    if (!contextLost) stage?.draw(angle, focus.value, blend, props.night)
+  })
+}
+watch(() => props.night, paint)
 function visit(i: number) {
   cancelAnimationFrame(moving)
   stop()
   focus.value = i
-  const start = performance.now()
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const time = performance.now()
   function tick(now: number) {
-    const t = reduced || i < 0 ? 1 : Math.min(1, (now - start) / 460)
+    const t = props.paused || !ready.value || i < 0 ? 1 : Math.min(1, Math.max(0, (now - time) / 460))
     blend = i < 0 ? 0 : t * t * (3 - 2 * t)
     paint()
     if (t < 1) moving = requestAnimationFrame(tick)
   }
-  tick(start)
+  tick(time)
 }
-let stage: ReturnType<typeof mountIsland> | undefined,
-  observer: ResizeObserver | undefined,
-  disposed = false,
-  frame = 0,
-  angle = -0.28
-let pointer: number | undefined,
-  start = 0
-function paint() {
-  cancelAnimationFrame(frame)
-  frame = requestAnimationFrame(() => stage?.draw(angle, focus.value, blend))
+function back() {
+  const index = focus.value
+  if (index < 0) return
+  visit(-1)
+  nextTick(() => nav.value?.querySelectorAll('button')[index]?.focus({ preventScroll: true }))
 }
 function rotate(delta: number) {
   angle = Math.max(-1.15, Math.min(0.86, angle + delta))
   paint()
 }
 function down(e: PointerEvent) {
-  if (pointer !== undefined || focus.value >= 0) return
+  if (!ready.value || pointer !== undefined || focus.value >= 0 || e.button !== 0) return
   pointer = e.pointerId
   start = e.clientX
   canvas.value?.setPointerCapture(pointer)
@@ -70,10 +84,17 @@ function stop() {
   pointer = undefined
 }
 function lost() {
+  contextLost = true
   ready.value = false
+  points.value = stillPoints
+  stop()
+}
+function restore() {
+  contextLost = false
+  paint()
 }
 onMounted(async () => {
-  if (!window.WebGL2RenderingContext || !canvas.value) return
+  if (!window.WebGL2RenderingContext || !canvas.value || !window.ResizeObserver) return
   try {
     const { mountIsland } = await import('./island')
     if (disposed || !canvas.value) return
@@ -97,133 +118,106 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div class="island-stage" :class="{ touring: focus >= 0 }" @keydown.esc="visit(-1)">
-    <div class="tour-nav" aria-label="海岛导览">
+  <div
+    class="island-stage"
+    role="group"
+    aria-label="心屿互动地图"
+    :class="{ touring: focus >= 0, night, paused }"
+    @keydown.esc="back"
+  >
+    <div class="viewport">
+      <div class="orbit" aria-hidden="true"></div>
+      <img v-if="!ready" class="still" alt="林间小屋、灯塔和码头静态地图" :src="'/island.webp'" />
+      <canvas
+        ref="canvas"
+        :class="{ ready }"
+        :aria-hidden="!ready"
+        :tabindex="ready && focus < 0 ? 0 : -1"
+        role="img"
+        aria-label="心屿立体地图，可左右拖动，或按左右方向键旋转、Home 键复位"
+        @keydown.left.prevent="rotate(-0.32)"
+        @keydown.right.prevent="rotate(0.32)"
+        @keydown.home.prevent="rotate(-0.28 - angle)"
+        @pointerdown="down"
+        @pointermove="drag"
+        @lostpointercapture="stop"
+        @pointercancel="stop"
+        @webglcontextlost.prevent="lost"
+        @webglcontextrestored="restore"
+      />
+      <div
+        v-if="night && (ready || focus < 0)"
+        aria-hidden="true"
+        class="beacon"
+        :style="{ left: points[3]?.[0] + '%', top: points[3]?.[1] + '%' }"
+      ></div>
+      <RouterLink
+        v-for="(pin, i) in pins"
+        v-show="focus < 0"
+        :key="pin[0]"
+        :to="pin[1]"
+        :style="{
+          left: `clamp(54px, ${points[i]?.[0]}%, 100% - 54px)`,
+          top: `clamp(45px, ${points[i]?.[1]}%, 100% - 34px)`,
+        }"
+        class="island-pin"
+        :class="'pin' + i"
+        ><span>{{ pin[0] }} ↗</span></RouterLink
+      >
+      <div v-if="ready && focus < 0" class="orbit-controls">
+        <button aria-label="向左旋转" @click="rotate(-0.32)">↶</button>
+        <button aria-label="恢复初始视角" @click="rotate(-0.28 - angle)">复位</button>
+        <button aria-label="向右旋转" @click="rotate(0.32)">↷</button>
+      </div>
+    </div>
+    <div ref="nav" class="tour-nav" role="group" aria-label="海岛导览">
       <button v-for="(s, i) in stops" :key="s.name" :aria-pressed="focus === i" @click="visit(focus === i ? -1 : i)">
-        {{ s.name }}
+        <span>0{{ i + 1 }}</span
+        >{{ s.name }}
       </button>
     </div>
-    <img v-if="!ready" class="still" alt="林间小屋、灯塔和码头" :src="'/island.webp'" />
-    <canvas
-      ref="canvas"
-      :class="{ ready }"
-      aria-label="心屿立体地图，可左右拖动"
-      @pointerdown="down"
-      @pointermove="drag"
-      @lostpointercapture="stop"
-      @pointercancel="stop"
-      @webglcontextlost="lost"
-      @webglcontextrestored="paint"
-    />
-    <RouterLink
-      v-for="(pin, i) in pins"
-      v-show="focus < 0"
-      :key="i"
-      :to="pin[1]!"
-      :style="{ left: points[i]?.[0] + '%', top: points[i]?.[1] + '%' }"
-      class="island-pin"
-      :class="'pin' + i"
-      ><span>{{ pin[0] }} ↗</span></RouterLink
-    >
-    <div v-if="stops[focus]" class="stop-card" aria-live="polite">
-      <button @click="visit(-1)">返回全岛</button>
-      <strong>{{ stops[focus]?.name }}</strong>
-      <p>{{ stops[focus]?.detail }}</p>
-      <RouterLink :to="stops[focus]!.url">{{ stops[focus]?.action }} →</RouterLink>
-    </div>
-    <div v-else-if="ready" class="orbit-controls">
-      <button aria-label="向左旋转" @click="rotate(-0.32)">↶</button>
-      <button aria-label="恢复初始视角" @click="rotate(-0.28 - angle)">复位</button>
-      <button aria-label="向右旋转" @click="rotate(0.32)">↷</button>
+    <div aria-live="polite">
+      <div v-if="stops[focus]" class="stop-card">
+        <button @click="back">返回全岛</button>
+        <strong>{{ stops[focus]?.name }}</strong>
+        <p>{{ stops[focus]?.detail }}</p>
+        <RouterLink :to="stops[focus]!.url">{{ stops[focus]?.action }} →</RouterLink>
+      </div>
     </div>
   </div>
 </template>
 <style scoped>
-.tour-nav,
-.stop-card {
-  position: absolute;
-  z-index: 2;
-  background: #fffffff5;
-  color: #123d49;
-  box-shadow: 0 8px 22px #123d491f;
-}
-.tour-nav {
-  top: 0;
-  left: 0;
-  display: flex;
-  border-radius: 22px;
-  padding: 3px;
-  transform: translateY(-80%);
-}
-.tour-nav button,
-.stop-card button {
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  border: none;
-  border-radius: 20px;
-  background: transparent;
-  color: inherit;
-  min-height: 36px;
-  padding: 0 10px;
-}
-.tour-nav button[aria-pressed='true'],
-.tour-nav button:hover {
-  color: white;
-  background: #105c60;
-}
-.stop-card {
-  bottom: 0;
-  left: 4%;
-  right: 4%;
-  padding: 12px 16px;
-  border-radius: 18px;
-  font-size: 14px;
-}
-.stop-card button {
-  float: right;
-  background: #e4f5ee;
-}
-.stop-card p {
-  margin: 4px 0;
-  font-size: 13px;
-}
-.stop-card a {
-  font-weight: bold;
-  color: #00625c;
-}
-.touring canvas {
-  cursor: default;
-}
-@media (max-width: 820px) {
-  .tour-nav {
-    left: 50%;
-    top: auto;
-    bottom: -49px;
-    transform: translateX(-50%);
-    white-space: nowrap;
-  }
-  .orbit-controls {
-    bottom: 0 !important;
-    right: 0 !important;
-    transform: none !important;
-  }
-  .orbit-controls button {
-    width: 32px !important;
-    height: 32px !important;
-  }
-  .stop-card {
-    bottom: 0;
-    left: 0;
-    right: 0;
-  }
-}
-
 .island-stage {
   position: relative;
-  aspect-ratio: 1.22;
   isolation: isolate;
   user-select: none;
+  --glass: #fffffff2;
+  --ink: #133f49;
+  --accent: #12645e;
+  --line: #ffffffdb;
+  --chosen: #105c60;
+  --contrast: white;
+}
+.night {
+  --glass: #102e49f5;
+  --ink: #edfaff;
+  --accent: #91f4de;
+  --line: #97e1ff55;
+  --chosen: #a2efdf;
+  --contrast: #10394a;
+}
+.viewport {
+  position: relative;
+  aspect-ratio: 1.28;
+}
+.orbit {
+  position: absolute;
+  inset: 40% 1% 9%;
+  border: 1px dashed #ffffffb0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 15px #ffffff17;
+  transform: rotate(-6deg);
+  pointer-events: none;
 }
 canvas,
 .still {
@@ -235,103 +229,231 @@ canvas,
   object-fit: contain;
   filter: drop-shadow(8px 22px 13px #106a8940);
 }
+.night .still {
+  filter: brightness(0.75) hue-rotate(16deg) drop-shadow(0 12px 16px #0004);
+}
 canvas {
   opacity: 0;
   touch-action: pan-y;
-  cursor: grab;
-}
-canvas:active {
-  cursor: grabbing;
+  pointer-events: none;
+  border-radius: 24px;
 }
 canvas.ready {
   opacity: 1;
+  cursor: grab;
+  pointer-events: auto;
 }
-.island-pin {
+canvas.ready:active {
+  cursor: grabbing;
+}
+.touring canvas {
+  cursor: default;
+}
+.beacon {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 5%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: 0 0 28px 8px #ffb331ba;
+  background: #ffdf7b6b;
+  pointer-events: none;
+}
+.beacon:after {
+  content: '';
+  position: absolute;
+  inset: -10%;
+  border-radius: 50%;
+  border: 1px solid #fff0b9;
+  animation: light 3s ease-out infinite;
+}
+@keyframes light {
+  to {
+    transform: scale(2.9);
+    opacity: 0;
+  }
+}
+.paused .beacon:after,
+.touring .orbit {
+  display: none;
+}
+.island-pin,
+.tour-nav,
+.orbit-controls,
+.stop-card {
   position: absolute;
   display: flex;
   align-items: center;
   justify-content: center;
-  transform: translate(-50%, -100%);
+  color: var(--ink);
   font-size: 13px;
-  min-height: 44px;
   font-weight: 600;
-  color: #123d49;
-  white-space: nowrap;
-}
-.island-pin span,
-.orbit-controls {
-  border: 1px solid #ffffffde;
+  border: 1px solid var(--line);
   border-radius: 99px;
-  background: #ffffffed;
-  box-shadow: 0 8px 30px #1d667c20;
-  backdrop-filter: blur(12px);
+  background: var(--glass);
+  box-shadow: 0 8px 28px #06334924;
+  backdrop-filter: blur(10px);
 }
-.island-pin span {
-  padding: 7px 14px;
-  transition: transform 0.2s;
-}
-.island-pin:hover span {
-  transform: translateY(-3px);
-  background: white;
+.island-pin {
+  min-height: 40px;
+  padding: 0 13px;
+  white-space: nowrap;
+  transform: translate(-50%, -100%);
 }
 .island-pin::after {
   content: '';
   position: absolute;
-  bottom: -6px;
-  width: 8px;
-  height: 8px;
+  bottom: -7px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 4px #ffffff70;
-}
-.pin0 {
-  transform: translate(-93%, -100%);
+  background: var(--chosen);
+  box-shadow: 0 0 0 4px var(--glass);
 }
 .pin2 {
-  transform: translate(-50%, 12%);
+  transform: translate(-50%, 0);
 }
 .pin2::after {
   bottom: auto;
-  top: -6px;
+  top: -7px;
 }
 .orbit-controls {
-  position: absolute;
   bottom: 0;
-  right: 2%;
-  display: flex;
-  align-items: center;
+  right: 1%;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+  border: none;
+  border-radius: 32px;
+  background: transparent;
+  color: inherit;
+  min-height: 42px;
+  padding: 0 11px;
 }
 .orbit-controls button {
-  width: 44px;
-  height: 44px;
-  border-radius: 40px;
-  border: 0;
-  background: transparent;
-  color: #15536a;
+  width: 42px;
+  padding: 0;
   font-size: 22px;
-  cursor: pointer;
 }
 .orbit-controls button:nth-child(2) {
   font-size: 12px;
 }
-.orbit-controls button:hover {
-  background: #e2f7fb;
+.tour-nav {
+  position: relative;
+  margin: 12px auto 0;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px;
+  gap: 2px;
+  white-space: nowrap;
+}
+.tour-nav span {
+  margin-right: 6px;
+  color: var(--accent);
+  font: 12px monospace;
+}
+.tour-nav button[aria-pressed='true'],
+button:hover,
+.island-pin:hover {
+  color: var(--contrast);
+  background: var(--chosen);
+}
+.tour-nav button:is([aria-pressed='true'], :hover) span {
+  color: inherit;
+}
+.stop-card {
+  display: block;
+  bottom: 68px;
+  left: 6%;
+  right: 6%;
+  padding: 15px 18px;
+  border-radius: 20px;
+  font-size: 15px;
+  font-weight: 400;
+}
+.stop-card button {
+  float: right;
+  background: var(--chosen);
+  color: var(--contrast);
+  font-size: 13px;
+}
+.stop-card p {
+  margin: 7px 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.stop-card a {
+  font-weight: bold;
+  color: var(--accent);
+  display: inline-block;
+  line-height: 2;
+}
+:is(button, a, canvas):focus-visible {
+  outline: 3px solid var(--chosen);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--glass);
+}
+@media (max-width: 1050px) {
+  .island-pin {
+    font-size: 12px;
+    min-height: 36px;
+    padding: 0 9px;
+  }
+  .orbit-controls button {
+    width: 36px;
+    min-height: 36px;
+  }
 }
 @media (max-width: 820px) {
+  .viewport {
+    margin-bottom: 22px;
+  }
   .orbit-controls {
-    bottom: -49px;
+    bottom: -14px;
+  }
+  .stop-card {
+    left: 0;
+    right: 0;
+    bottom: 65px;
+  }
+  .tour-nav button {
+    padding: 0 8px;
+  }
+}
+@media (max-width: 480px) {
+  .viewport {
+    margin-bottom: 49px;
+  }
+  .orbit-controls {
+    bottom: -45px;
     right: 50%;
     transform: translateX(50%);
   }
-  .island-pin span {
+  .tour-nav {
+    width: 100%;
+    justify-content: space-evenly;
+  }
+  .tour-nav button {
+    flex: 1;
     font-size: 12px;
-    padding: 6px 10px;
+    padding: 0 4px;
   }
-  .pin0 {
-    transform: translate(-66%, -100%);
+  .tour-nav span {
+    margin-right: 3px;
+    font-size: 10px;
   }
-  .pin1 {
-    transform: translate(-52%, -78%);
+  .stop-card {
+    padding: 10px 13px;
+  }
+  .stop-card p {
+    margin: 4px 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .beacon:after {
+    animation: none;
   }
 }
 </style>

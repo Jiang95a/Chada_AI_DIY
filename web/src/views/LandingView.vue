@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import TracePulseCard from '@/components/public/TracePulseCard.vue'
@@ -9,6 +9,15 @@ import { emptyTrace, type ParticipantTrace } from '@/types/trace'
 import IslandStage from '@/components/public/IslandStage.vue'
 import { coverForProject, uniqueCoversForProjects } from '@/utils/projectCover'
 
+const night = ref(false)
+const paused = ref(false)
+const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+const reduced = ref(reduce?.matches ?? false)
+function syncMotion() {
+  reduced.value = reduce?.matches ?? false
+}
+onMounted(() => reduce?.addEventListener?.('change', syncMotion))
+onBeforeUnmount(() => reduce?.removeEventListener?.('change', syncMotion))
 const projectStore = useProjectStore()
 const activities = ref<PublicActivitySummary[]>([])
 const activitiesLoading = ref(true)
@@ -122,7 +131,20 @@ onMounted(() => {
 
 <template>
   <main class="landing-page">
-    <section class="coast" data-enter>
+    <section class="coast" :class="{ night, paused: paused || reduced }" data-enter>
+      <div class="sky" aria-hidden="true">
+        <div class="disc"></div>
+        <template v-if="night"
+          ><i
+            v-for="i in 44"
+            :key="i"
+            :style="{ left: ((i * 37) % 100) + '%', top: ((i * i * 7) % 100) + '%', opacity: ((i % 4) + 1) / 5 }"
+          ></i
+        ></template>
+        <svg v-else viewBox="0 0 132 56" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M4 22Q17 23 20 32Q23 20 37 16M57 8Q67 6 73 14Q74 6 86 3M90 46Q98 46 102 51Q104 43 113 40" />
+        </svg>
+      </div>
       <svg class="bay" aria-hidden="true" viewBox="0 0 1500 420" preserveAspectRatio="none">
         <path
           fill="#8cbac4"
@@ -153,15 +175,32 @@ onMounted(() => {
       </svg>
       <div class="inner">
         <div class="hero-copy">
-          <span class="kicker"><i /> 校园心理活动平台</span>
+          <div class="ambience">
+            <span class="kicker"><i /> 校园心理活动平台</span>
+            <div class="sky-controls">
+              <button type="button" :aria-pressed="night" aria-label="海岛夜景" @click="night = !night">
+                {{ night ? '☀ 日景' : '☾ 夜景' }}
+              </button>
+              <button
+                v-if="!reduced"
+                type="button"
+                :aria-pressed="paused"
+                aria-label="暂停海岛动效"
+                @click="paused = !paused"
+              >
+                {{ paused ? '播放动效' : '暂停动效' }}
+              </button>
+            </div>
+          </div>
           <h1>让每次参与，<br />都留下一点<em>回响</em>。</h1>
           <p>在校园里找到一场适合自己的活动。也可以和 AI 一起设计活动，发布前，先用四种参与方式试走一遍。</p>
           <div class="actions">
-            <RouterLink class="prime" to="/experience?demo=1">3分钟完整答辩体验 <Icon name="arrow-right" :size="19" /></RouterLink
+            <RouterLink class="prime" to="/experience?demo=1"
+              >3分钟完整答辩体验 <Icon name="arrow-right" :size="19" /></RouterLink
             ><RouterLink to="/campus">发现校园活动</RouterLink>
           </div>
         </div>
-        <IslandStage class="map" />
+        <IslandStage class="map" :night="night" :paused="paused || reduced" />
       </div>
       <a href="#nearby" class="scroll-more"><Icon name="down" :size="17" /> 近期活动</a>
     </section>
@@ -275,7 +314,7 @@ onMounted(() => {
   display: grid;
   grid-template-columns: 42% 58%;
   align-items: center;
-  padding: 50px 0 88px;
+  padding: 16px 0 50px;
 }
 .kicker,
 .activities-section header span,
@@ -521,13 +560,13 @@ h2 {
 @media (max-width: 820px) {
   .coast {
     min-height: calc(100svh - 64px);
-    padding: 42px 0 140px;
+    padding: 26px 0 48px;
   }
   .inner {
     display: flex;
     flex-direction: column;
     padding: 0;
-    gap: 48px;
+    gap: 22px;
   }
   .hero-copy {
     text-align: center;
@@ -554,7 +593,7 @@ h2 {
     padding: 0 15px;
   }
   .map {
-    width: min(104%, 530px);
+    width: min(100%, 530px);
     margin: 0;
   }
   .bay {
@@ -579,6 +618,197 @@ h2 {
   }
   .inner {
     width: 94%;
+  }
+}
+.sky {
+  position: absolute;
+  inset: 0 0 65%;
+  pointer-events: none;
+  z-index: -1;
+}
+.disc {
+  position: absolute;
+  right: 9%;
+  top: 25%;
+  width: clamp(54px, 6vw, 94px);
+  aspect-ratio: 1;
+  background: #fff6d3;
+  box-shadow:
+    0 0 0 12px #fffbda44,
+    0 0 68px 25px #fff4ba96;
+  border-radius: 50%;
+}
+.sky svg {
+  position: absolute;
+  width: 10%;
+  left: 46%;
+  top: 35%;
+  color: #366b7aa6;
+  animation: glide 14s ease-in-out infinite alternate;
+}
+.sky i {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 8px 1px #ffffffe0;
+}
+.bay path[stroke] {
+  animation: shimmer 6s ease-in-out infinite alternate;
+}
+.bay path:nth-child(3n) {
+  animation-delay: -3s;
+}
+@keyframes glide {
+  to {
+    transform: translate(30px, -14px);
+  }
+}
+@keyframes shimmer {
+  to {
+    opacity: 0.15;
+    transform: translateX(18px);
+  }
+}
+.paused .bay path,
+.paused .sky svg {
+  animation-play-state: paused;
+}
+.ambience,
+.sky-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sky-controls {
+  gap: 2px;
+  background: #ffffffa8;
+  border: 1px solid #fff;
+  border-radius: 32px;
+  padding: 2px;
+}
+.sky-controls button {
+  background: none;
+  border: 0;
+  color: #184657;
+  min-height: 36px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 24px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+.sky-controls button:hover {
+  background: #fff;
+}
+.coast :is(button, a):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 4px;
+}
+.coast.night {
+  color: #fbfcff;
+  background: linear-gradient(#07182f, #193b65 42%, #846280 69%, #33667a);
+}
+.night:before {
+  background: radial-gradient(ellipse at 80% 32%, #2a81a64d, transparent 40%);
+}
+.night:after {
+  background: radial-gradient(ellipse at 10% 64%, #0c2544dd, transparent 58%);
+}
+.night .bay {
+  filter: brightness(0.44) hue-rotate(20deg) saturate(1.75);
+}
+.night .disc {
+  background: #fff8df;
+  box-shadow:
+    0 0 0 12px #fffbda16,
+    0 0 62px 18px #ffebb468;
+}
+.night .hero-copy p,
+.night .scroll-more {
+  color: #e6f3fc;
+}
+.night .kicker,
+.night em {
+  color: #99efdb;
+}
+.night .actions .prime {
+  background: #9bf1da;
+  color: #103d47;
+}
+.night .sky-controls {
+  background: #132d4d;
+  border-color: #ffffff50;
+}
+.night .sky-controls button {
+  color: #f8fcff;
+}
+.night .sky-controls button:hover {
+  background: #245772;
+}
+@media (max-width: 820px) {
+  .ambience {
+    justify-content: center;
+  }
+  .sky svg {
+    display: none;
+  }
+  .disc {
+    right: 3%;
+    top: 95%;
+    width: 54px;
+  }
+  .sky {
+    height: 41%;
+  }
+  .kicker {
+    font-size: 12px;
+  }
+  .night:after {
+    background: linear-gradient(#061b3244, #061b3266, transparent);
+  }
+  .hero-copy {
+    width: 100%;
+  }
+  .hero-copy p {
+    margin: auto;
+  }
+  .actions a {
+    padding: 0 12px;
+    gap: 6px;
+  }
+  .sky-controls button {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 390px) {
+  .kicker {
+    letter-spacing: 0;
+  }
+  .ambience {
+    gap: 5px;
+  }
+  .sky-controls button {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+  .actions a {
+    padding: 0 8px;
+    font-size: 13px;
+    gap: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-copy,
+  .map,
+  .sky svg,
+  .bay path[stroke] {
+    animation: none;
+  }
+  .actions a {
+    transition: none;
   }
 }
 </style>

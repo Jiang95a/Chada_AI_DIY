@@ -13,10 +13,15 @@ export function mountIsland(canvas: HTMLCanvasElement, onFrame: (points: number[
   camera.updateMatrixWorld()
   const light = new T.DirectionalLight(0xfff4da, 2.25)
   light.position.set(-6, 10, 4)
-  scene.add(light, new T.HemisphereLight(0xf2fbff, 0xa1c4c6, 1.85))
+  const sky = new T.HemisphereLight(0xf2fbff, 0xa1c4c6, 1.85)
+  const lantern = new T.PointLight(0xffb64d, 0, 4, 1.7)
+  lantern.position.set(1.02, 4.38, 0.22)
+  world.add(lantern)
+  scene.add(light, sky)
   let seed = 832
   const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const pick = (colors: string[]) => colors[Math.floor(rand() * colors.length)]!
+  const panes: number[] = []
   const pos: number[] = [],
     rgb: number[] = []
   function shape(g: T.BufferGeometry, color: string, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) {
@@ -27,6 +32,7 @@ export function mountIsland(canvas: HTMLCanvasElement, onFrame: (points: number[
     for (let i = 0; i < (g.index?.count ?? v.count); i++) {
       const j = g.index?.getX(i) ?? i
       pos.push(v.getX(j), v.getY(j), v.getZ(j))
+      if (color === glass || color === '#ffc561') panes.push(rgb.length / 3)
       rgb.push(c.r, c.g, c.b)
     }
     g.dispose()
@@ -196,10 +202,34 @@ export function mountIsland(canvas: HTMLCanvasElement, onFrame: (points: number[
   const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: T.DoubleSide })
   const model = new T.Mesh(geometry, mat)
   world.add(model)
-  const anchors = [new T.Vector3(-1.62, 2.35, 0.38), new T.Vector3(1.1, 5.8, -0.42), new T.Vector3(0.23, 0.39, 4.9)]
+  const anchors = [
+    new T.Vector3(-1.62, 2.35, 0.38),
+    new T.Vector3(1.1, 5.8, -0.42),
+    new T.Vector3(0.23, 0.39, 4.9),
+    new T.Vector3(x, 4.38, z),
+  ]
   const target = new T.Vector3(0, 1.35, 0)
   const offset = camera.position.clone().sub(target)
-  function draw(angle: number, focus = -1, blend = 0) {
+  // Keep the geometry batched. Only update the window vertices on a lighting change.
+  let dark = false
+  function setLighting(night: boolean) {
+    if (dark === night) return
+    dark = night
+    light.color.set(night ? 0x91bfff : 0xfff4da)
+    light.intensity = night ? 1.45 : 2.25
+    sky.color.set(night ? 0x7996ed : 0xf2fbff)
+    sky.groundColor.set(night ? 0x58569a : 0xa1c4c6)
+    sky.intensity = night ? 1.2 : 1.85
+    lantern.intensity = night ? 2.5 : 0
+    const colors = geometry.getAttribute('color')
+    for (const i of panes) {
+      if (night) colors.setXYZ(i, 14, 3.8, 0.44)
+      else colors.setXYZ(i, rgb[i * 3]!, rgb[i * 3 + 1]!, rgb[i * 3 + 2]!)
+    }
+    colors.needsUpdate = true
+  }
+  function draw(angle: number, focus = -1, blend = 0, night = false) {
+    setLighting(night)
     const w = canvas.clientWidth,
       h = canvas.clientHeight
     if (!w || !h) return
