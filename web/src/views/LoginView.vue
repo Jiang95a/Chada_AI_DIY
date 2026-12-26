@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AuthShell from '@/components/auth/AuthShell.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -16,23 +16,50 @@ const showPassword = ref(false)
 const displayName = ref('')
 const localError = ref('')
 
+const pending = ref(false)
+let disposed = false
+onBeforeUnmount(() => { disposed = true })
+
+function destination(): string {
+  const target = route.query.redirect
+  if (typeof target !== 'string' || !/^\/(?!\/)/.test(target) || target.includes('\\')) return getLandingPath()
+  const resolved = router.resolve(target)
+  if (!resolved.matched.length || resolved.matched.some(record => record.path.includes(':pathMatch'))) return getLandingPath()
+  return /^\/(login|forgot-password|reset-password)\/?$/i.test(resolved.path) ? getLandingPath() : target
+}
+
 function switchMode(): void {
+  if (pending.value) return
+  password.value = ''
+  showPassword.value = false
   localError.value = ''
   mode.value = mode.value === 'login' ? 'register' : 'login'
 }
 
 async function submit(): Promise<void> {
+  if (pending.value || auth.loading) return
   localError.value = ''
+  if (mode.value === 'register' && !displayName.value.trim()) {
+    localError.value = '昵称不能为空'
+    return
+  }
+  if (mode.value === 'register' && (password.value.length < 8 || password.value.length > 128 || !password.value.trim())) {
+    localError.value = '密码需为 8 至 128 位，不能全为空格'
+    return
+  }
+  pending.value = true
   try {
     if (mode.value === 'login') {
       await auth.login(email.value.trim(), password.value)
     } else {
       await auth.register(email.value.trim(), password.value, displayName.value.trim())
     }
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : getLandingPath()
-    await router.replace(redirect)
+    if (disposed) return
+    if (await router.replace(destination())) localError.value = '登录成功，但页面跳转失败，请返回首页。'
   } catch (error) {
-    localError.value = error instanceof Error ? error.message : '操作失败'
+    localError.value = error instanceof Error ? error.message : '操作失败，请稍后再试'
+  } finally {
+    pending.value = false
   }
 }
 </script>
@@ -42,18 +69,18 @@ async function submit(): Promise<void> {
     :title="mode === 'login' ? '进入运营台' : '创建心屿账号'"
     :description="
       mode === 'login'
-        ? '用更轻的方式管理校园心理活动。'
+        ? '登录后，继续筹备你的校园活动。'
         : '创建账号后可以组织活动、使用页面工坊并查看参与数据。'
     "
   >
     <form class="auth-form" @submit.prevent="submit">
       <label v-if="mode === 'register'" class="auth-field">
         <span>昵称</span>
-        <input v-model="displayName" required maxlength="80" placeholder="你的昵称" />
+        <input v-model="displayName" :disabled="pending" autocomplete="nickname" required maxlength="80" placeholder="你的昵称" />
       </label>
       <label class="auth-field">
         <span>邮箱</span>
-        <input v-model="email" required type="email" autocomplete="email" placeholder="name@example.com" />
+        <input v-model="email" :disabled="pending" required maxlength="190" type="email" autocomplete="email" placeholder="name@example.com" />
       </label>
       <label class="auth-field">
         <span>密码</span>
@@ -62,9 +89,11 @@ async function submit(): Promise<void> {
             v-model="password"
             required
             :type="showPassword ? 'text' : 'password'"
-            minlength="8"
-            autocomplete="current-password"
-            placeholder="至少 8 位"
+            :minlength="mode === 'register' ? 8 : undefined"
+            :maxlength="mode === 'register' ? 128 : undefined"
+            :disabled="pending"
+            :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
+            :placeholder="mode === 'login' ? '输入密码' : '8 至 128 位'"
           />
           <button
             class="auth-password-toggle"
@@ -76,13 +105,13 @@ async function submit(): Promise<void> {
           </button>
         </span>
       </label>
-      <p v-if="localError || auth.error" class="auth-error">{{ localError || auth.error }}</p>
+      <p v-if="localError" role="alert" class="auth-error">{{ localError }}</p>
 
       <div class="auth-actions">
-        <button class="auth-submit" type="submit" :disabled="auth.loading">
-          {{ auth.loading ? '处理中…' : mode === 'login' ? '登录' : '创建账号' }}
+        <button class="auth-submit" type="submit" :disabled="pending || auth.loading">
+          {{ pending || auth.loading ? '处理中…' : mode === 'login' ? '登录' : '创建账号' }}
         </button>
-        <button class="auth-secondary" type="button" @click="switchMode">
+        <button class="auth-secondary" type="button" :disabled="pending" @click="switchMode">
           {{ mode === 'login' ? '创建账号' : '返回登录' }}
         </button>
       </div>
@@ -91,7 +120,5 @@ async function submit(): Promise<void> {
     <div v-if="mode === 'login'" class="auth-forgot">
       <RouterLink class="auth-link" to="/forgot-password">忘记密码？</RouterLink>
     </div>
-
-    <p class="auth-footer-note">心屿同行 · 校园心理活动运营平台</p>
   </AuthShell>
 </template>

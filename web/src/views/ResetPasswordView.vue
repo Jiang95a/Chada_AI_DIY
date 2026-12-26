@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
 import AuthShell from '@/components/auth/AuthShell.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useToast } from '@/composables/useToast'
 import { resetPassword } from '@/services/auth'
 
 const route = useRoute()
-const router = useRouter()
 const toast = useToast()
 const newPassword = ref('')
 const confirmPassword = ref('')
@@ -27,14 +26,24 @@ const passwordChecks = computed(() => ({
 const strength = computed(() => Object.values(passwordChecks.value).filter(Boolean).length)
 const strengthLabel = computed(() => (strength.value >= 3 ? '较强' : strength.value === 2 ? '一般' : '较弱'))
 
+let revision = 0
+onBeforeUnmount(() => { revision++ })
+watch(token, () => {
+  revision++
+  newPassword.value = confirmPassword.value = errorText.value = ''
+  showPassword.value = showConfirmPassword.value = loading.value = completed.value = false
+})
+
 async function submit(): Promise<void> {
+  if (loading.value || completed.value) return
+  const current = revision
   errorText.value = ''
   if (!token.value) {
     errorText.value = '重置链接缺少有效令牌，请重新申请'
     return
   }
-  if (newPassword.value.length < 8) {
-    errorText.value = '新密码至少需要 8 位'
+  if (!newPassword.value.trim() || newPassword.value.length < 8 || newPassword.value.length > 128) {
+    errorText.value = '新密码需为 8 至 128 位，不能全为空格'
     return
   }
   if (newPassword.value !== confirmPassword.value) {
@@ -45,18 +54,18 @@ async function submit(): Promise<void> {
   loading.value = true
   try {
     await resetPassword(token.value, newPassword.value)
+    if (current !== revision) return
+    newPassword.value = confirmPassword.value = ''
     completed.value = true
     toast.pushToast('密码已更新，请重新登录', 'success')
   } catch (error) {
+    if (current !== revision) return
     errorText.value = error instanceof Error ? error.message : '密码重置失败，请重新申请'
   } finally {
-    loading.value = false
+    if (current === revision) loading.value = false
   }
 }
 
-function goLogin(): void {
-  void router.push('/login')
-}
 </script>
 
 <template>
@@ -64,7 +73,7 @@ function goLogin(): void {
     <div v-if="completed" class="reset-result">
       <span><Icon name="check" :size="22" /></span>
       <p class="auth-success">密码已经更新。</p>
-      <button class="auth-submit" type="button" @click="goLogin">返回登录</button>
+      <RouterLink class="auth-submit" replace to="/login">返回登录</RouterLink>
     </div>
 
     <div v-else-if="!token" class="reset-result">
@@ -72,7 +81,7 @@ function goLogin(): void {
       <RouterLink class="auth-submit reset-link-button" to="/forgot-password">重新申请</RouterLink>
     </div>
 
-    <form v-else class="auth-form" @submit.prevent="submit">
+    <form v-else class="auth-form" @input="errorText = ''" @submit.prevent="submit">
       <label class="auth-field">
         <span>新密码</span>
         <span class="auth-password-field">
@@ -98,8 +107,8 @@ function goLogin(): void {
       </label>
       <ul class="auth-rules">
         <li :class="{ 'is-pass': passwordChecks.length }">至少 8 位</li>
-        <li :class="{ 'is-pass': passwordChecks.letter }">包含字母</li>
-        <li :class="{ 'is-pass': passwordChecks.number }">包含数字</li>
+        <li :class="{ 'is-pass': passwordChecks.letter }">建议包含字母</li>
+        <li :class="{ 'is-pass': passwordChecks.number }">建议包含数字</li>
       </ul>
       <div v-if="newPassword" class="auth-strength">
         <span>密码强度：{{ strengthLabel }}</span>
@@ -131,40 +140,16 @@ function goLogin(): void {
           </button>
         </span>
       </label>
-      <p v-if="mismatch" class="auth-error">两次输入的密码不一致</p>
-      <p v-if="errorText" class="auth-error">{{ errorText }}</p>
+      <p v-if="mismatch || errorText" class="auth-error" role="alert">{{ mismatch ? '两次输入的密码不一致' : errorText }}</p>
       <p class="auth-hint">链接仅可使用一次。重置成功后，请使用新密码重新登录。</p>
       <button class="auth-submit" type="submit" :disabled="loading">
         {{ loading ? '正在更新…' : '更新密码' }}
       </button>
     </form>
 
-    <div class="auth-links">
+    <div v-if="!completed" class="auth-links">
       <RouterLink class="auth-link" to="/login">返回登录</RouterLink>
-      <RouterLink class="auth-link" to="/forgot-password">重新申请</RouterLink>
+      <RouterLink v-if="token" class="auth-link" to="/forgot-password">重新申请</RouterLink>
     </div>
   </AuthShell>
 </template>
-
-<style scoped>
-.reset-result {
-  display: grid;
-  gap: 12px;
-}
-
-.reset-result > span {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  color: var(--brand-700);
-  background: var(--brand-100);
-  place-items: center;
-}
-
-.reset-link-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-decoration: none;
-}
-</style>

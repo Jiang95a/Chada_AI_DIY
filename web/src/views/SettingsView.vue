@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
+import AccountHeading from '@/components/auth/AccountHeading.vue'
 import WorkspaceShell from '@/components/studio/WorkspaceShell.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useToast } from '@/composables/useToast'
@@ -45,23 +46,18 @@ function resetAll(): void {
 
 <template>
   <WorkspaceShell>
-    <main class="settings-page">
-      <header class="settings-heading">
-        <div>
-          <h1>偏好设置</h1>
-          <p>设置只保存在当前设备，不会影响团队其他成员。</p>
-        </div>
-        <RouterLink class="app-button app-button--secondary" to="/profile">
-          <Icon name="users" :size="15" />返回个人资料
-        </RouterLink>
-      </header>
+    <main class="settings-page night-account">
+      <AccountHeading title="偏好设置" station="02　行程设置">
+        <RouterLink to="/profile"><Icon name="users" :size="15" />返回个人资料</RouterLink>
+      </AccountHeading>
+      <p class="settings-note">偏好只保存在当前设备，不影响团队其他成员。</p>
 
       <div class="settings-layout">
-        <nav class="settings-nav">
-          <a href="#workspace"><Icon name="home" :size="15" />当前空间</a>
-          <a href="#appearance"><Icon name="palette" :size="15" />界面偏好</a>
-          <a href="#startup"><Icon name="clock" :size="15" />启动页面</a>
-          <a href="#diagnostics"><Icon name="info" :size="15" />服务信息</a>
+        <nav class="settings-nav" aria-label="偏好设置目录">
+          <RouterLink to="#workspace"><Icon name="home" :size="15" />当前空间</RouterLink>
+          <RouterLink to="#appearance"><Icon name="palette" :size="15" />界面偏好</RouterLink>
+          <RouterLink to="#startup"><Icon name="clock" :size="15" />启动页面</RouterLink>
+          <RouterLink to="#diagnostics"><Icon name="info" :size="15" />服务信息</RouterLink>
         </nav>
 
         <div class="settings-sections">
@@ -70,7 +66,7 @@ function resetAll(): void {
               <span><Icon name="home" :size="17" /></span>
               <div>
                 <h2>当前空间</h2>
-                <p>切换后，工作台会显示对应空间身份。</p>
+                <p>你正在以下空间管理校园活动。</p>
               </div>
             </div>
             <div class="setting-options">
@@ -82,7 +78,7 @@ function resetAll(): void {
                 </span>
                 <Icon name="check-circle" :size="17" />
               </div>
-              <p class="setting-workspace-hint">当前身份由后端成员关系决定，第一版暂不开放多空间切换。</p>
+              <p class="setting-workspace-hint">目前仅支持一个工作空间。</p>
             </div>
           </section>
 
@@ -91,7 +87,7 @@ function resetAll(): void {
               <span><Icon name="palette" :size="17" /></span>
               <div>
                 <h2>界面偏好</h2>
-                <p>控制信息密度和动画效果。</p>
+                <p>调整信息密度、动画和配色。</p>
               </div>
             </div>
             <div class="setting-row">
@@ -102,12 +98,12 @@ function resetAll(): void {
               <div class="segmented">
                 <button
                   type="button"
-                  :class="{ 'is-active': density === 'comfortable' }"
+                  :aria-pressed="density === 'comfortable'"
                   @click="chooseDensity('comfortable')"
                 >
                   舒适
                 </button>
-                <button type="button" :class="{ 'is-active': density === 'compact' }" @click="chooseDensity('compact')">
+                <button type="button" :aria-pressed="density === 'compact'" @click="chooseDensity('compact')">
                   紧凑
                 </button>
               </div>
@@ -115,13 +111,13 @@ function resetAll(): void {
             <div class="setting-row">
               <div>
                 <strong>界面动效</strong>
-                <p>关闭动画适合低性能设备或减少干扰。</p>
+                <p>减少动效可以降低视觉干扰。</p>
               </div>
               <div class="segmented">
-                <button type="button" :class="{ 'is-active': motion === 'full' }" @click="chooseMotion('full')">
+                <button type="button" :aria-pressed="motion === 'full'" @click="chooseMotion('full')">
                   开启
                 </button>
-                <button type="button" :class="{ 'is-active': motion === 'reduced' }" @click="chooseMotion('reduced')">
+                <button type="button" :aria-pressed="motion === 'reduced'" @click="chooseMotion('reduced')">
                   减少
                 </button>
               </div>
@@ -129,7 +125,7 @@ function resetAll(): void {
             <div class="setting-row">
               <div>
                 <strong>页面配色</strong>
-                <p>配色只保存在当前设备，适合不同社团的视觉气质。</p>
+                <p>选择工作台的主题色。</p>
               </div>
               <div class="theme-choice" role="group" aria-label="页面配色">
                 <button
@@ -144,7 +140,7 @@ function resetAll(): void {
                   ]"
                   :key="item.value"
                   type="button"
-                  :class="{ 'is-active': theme === item.value }"
+                  :aria-pressed="theme === item.value"
                   @click="chooseTheme(item.value)"
                 >
                   <i :class="`is-${item.value}`" />{{ item.label }}
@@ -164,17 +160,17 @@ function resetAll(): void {
             <div class="setting-options setting-options--inline">
               <button
                 type="button"
-                :class="{ 'is-active': landing === '/projects' }"
+                :aria-pressed="landing === '/projects'"
                 @click="chooseLanding('/projects')"
               >
-                <Icon name="layout" :size="16" /><span><strong>心晴运营台</strong><small>继续管理心理活动</small></span>
+                <Icon name="layout" :size="16" /><span><strong>校园运营台</strong><small>继续管理校园活动</small></span>
               </button>
               <button
                 type="button"
-                :class="{ 'is-active': landing === '/templates' }"
+                :aria-pressed="landing === '/templates'"
                 @click="chooseLanding('/templates')"
               >
-                <Icon name="grid" :size="16" /><span><strong>模板库</strong><small>从心理活动模板开始</small></span>
+                <Icon name="grid" :size="16" /><span><strong>模板库</strong><small>从校园活动模板开始</small></span>
               </button>
             </div>
           </section>
@@ -184,7 +180,7 @@ function resetAll(): void {
               <span><Icon name="info" :size="17" /></span>
               <div>
                 <h2>服务信息</h2>
-                <p>联调时可用来确认当前前端连接的后端地址。</p>
+                <p>遇到问题时，可向管理员提供以下信息。</p>
               </div>
             </div>
             <dl class="diagnostic-list">
@@ -198,7 +194,7 @@ function resetAll(): void {
               </div>
               <div>
                 <dt>智能体</dt>
-                <dd>经 8080 代理，不可用时自动降级</dd>
+                <dd>通过业务后端连接</dd>
               </div>
             </dl>
             <button class="settings-reset" type="button" @click="resetAll">
@@ -212,37 +208,13 @@ function resetAll(): void {
 </template>
 
 <style scoped>
-.settings-page {
-  width: min(1180px, 100%);
-  margin: 0 auto;
-  padding: 34px 34px 60px;
-}
-.settings-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 20px;
-}
-.settings-heading h1 {
-  margin: 0;
-  font-size: clamp(30px, 4vw, 42px);
-  letter-spacing: -0.05em;
-}
-.settings-heading > div > p:last-child {
-  margin: 9px 0 0;
-  color: var(--muted);
-  font-size: 11px;
-}
-.settings-heading .app-button {
-  min-height: 39px;
-  font-size: 10px;
-}
+.settings-note { margin: 18px 0; color: var(--muted); }
 .settings-layout {
   display: grid;
   align-items: start;
   gap: 18px;
-  margin-top: 28px;
-  grid-template-columns: 210px minmax(0, 1fr);
+  margin-top: 16px;
+  grid-template-columns: 170px minmax(0, 1fr);
 }
 .settings-nav {
   position: sticky;
@@ -252,7 +224,7 @@ function resetAll(): void {
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 9px;
-  background: #fff;
+  background: #152b48;
 }
 .settings-nav a {
   display: flex;
@@ -260,8 +232,9 @@ function resetAll(): void {
   gap: 8px;
   padding: 10px;
   border-radius: 9px;
-  color: var(--ink-soft);
-  font-size: 10px;
+  color: #fff9ed;
+  min-height: 44px;
+  font-size: 14px;
 }
 .settings-nav a:hover {
   color: var(--primary);
@@ -272,7 +245,8 @@ function resetAll(): void {
   gap: 14px;
 }
 .settings-card {
-  padding: 22px;
+  padding: clamp(16px, 2vw, 24px);
+  scroll-margin-top: 84px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #fff;
@@ -297,18 +271,18 @@ function resetAll(): void {
 }
 .settings-card-head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 20px;
 }
 .settings-card-head p {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 13px;
 }
 .setting-options {
   display: grid;
   gap: 8px;
   margin-top: 16px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
 }
 .setting-options--inline {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -326,8 +300,8 @@ function resetAll(): void {
   text-align: left;
   cursor: pointer;
 }
-.setting-options button.is-active {
-  border-color: #aabff3;
+.setting-options button[aria-pressed="true"] {
+  border-color: #c75543;
   color: var(--primary);
   background: var(--primary-soft);
 }
@@ -339,14 +313,14 @@ function resetAll(): void {
 }
 .setting-options strong {
   overflow: hidden;
-  font-size: 10px;
+  font-size: 15px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .setting-options small {
   margin-top: 3px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 13px;
 }
 .setting-workspace-current {
   display: flex;
@@ -364,12 +338,12 @@ function resetAll(): void {
   flex-direction: column;
 }
 .setting-workspace-current > svg {
-  color: var(--mint);
+  color: #9b4135;
 }
 .setting-workspace-hint {
   margin: 7px 2px 0;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 13px;
   line-height: 1.6;
 }
 .setting-workspace-avatar {
@@ -380,7 +354,7 @@ function resetAll(): void {
   border-radius: 10px;
   color: #fff;
   background: #172033;
-  font-size: 10px;
+  font-size: 15px;
   font-weight: 800;
   place-items: center;
 }
@@ -397,15 +371,16 @@ function resetAll(): void {
   border-bottom: 0;
 }
 .setting-row strong {
-  font-size: 10px;
+  font-size: 15px;
 }
 .setting-row p {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 13px;
 }
 .segmented {
   display: flex;
+  flex: none;
   gap: 3px;
   padding: 3px;
   border: 1px solid var(--line);
@@ -413,24 +388,25 @@ function resetAll(): void {
   background: var(--surface-soft);
 }
 .segmented button {
-  min-height: 28px;
+  min-height: 44px;
   padding: 0 10px;
   border: 0;
   border-radius: 6px;
   color: var(--muted);
   background: transparent;
-  font-size: 8px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
-.segmented button.is-active {
+.segmented button[aria-pressed="true"] {
   color: var(--primary);
-  background: #fff;
-  box-shadow: var(--shadow-sm);
+  background: var(--surface-warm);
+  box-shadow: inset 0 0 0 1px #c75543;
 }
 
 .theme-choice {
   display: flex;
+  max-width: 55%;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
@@ -438,19 +414,19 @@ function resetAll(): void {
 
 .theme-choice button {
   display: inline-flex;
-  min-height: 34px;
+  min-height: 44px;
   align-items: center;
   gap: 6px;
   padding: 0 9px;
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: 8px;
   color: var(--ink-600);
   background: var(--surface);
-  font-size: 9px;
+  font-size: 13px;
   cursor: pointer;
 }
 
-.theme-choice button.is-active {
+.theme-choice button[aria-pressed="true"] {
   border-color: var(--brand-400);
   color: var(--brand-800);
   background: var(--surface-warm);
@@ -500,18 +476,18 @@ function resetAll(): void {
 }
 .diagnostic-list dt {
   color: var(--muted);
-  font-size: 9px;
+  font-size: 13px;
 }
 .diagnostic-list dd {
   margin: 0;
   overflow-wrap: anywhere;
   color: var(--ink-soft);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 8px;
+  font-size: 13px;
 }
 .settings-reset {
   display: inline-flex;
-  min-height: 34px;
+  min-height: 44px;
   align-items: center;
   gap: 5px;
   padding: 0 11px;
@@ -519,36 +495,19 @@ function resetAll(): void {
   border-radius: 9px;
   color: var(--ink-soft);
   background: #fff;
-  font-size: 9px;
+  font-size: 13px;
   cursor: pointer;
 }
-@media (max-width: 820px) {
-  .settings-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .settings-layout {
-    grid-template-columns: 1fr;
-  }
-  .settings-nav {
-    position: static;
-    display: flex;
-    overflow-x: auto;
-  }
-  .settings-nav a {
-    flex: 0 0 auto;
-  }
-  .setting-options {
-    grid-template-columns: 1fr;
-  }
+@media (max-width: 1050px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .settings-nav { position: static; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .settings-nav a { justify-content: center; }
 }
-@media (max-width: 600px) {
-  .settings-page {
-    padding: 22px 18px 44px;
-  }
-  .setting-row {
-    align-items: flex-start;
-    flex-direction: column;
-  }
+@media (max-width: 660px) {
+  .settings-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .setting-options { grid-template-columns: minmax(0, 1fr); }
+  .setting-row { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .theme-choice { max-width: none; justify-content: flex-start; }
+  .diagnostic-list div { grid-template-columns: 78px minmax(0, 1fr); }
 }
 </style>

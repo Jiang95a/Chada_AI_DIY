@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import WorkspaceShell from '@/components/studio/WorkspaceShell.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -7,6 +7,7 @@ import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useWorkspace } from '@/composables/useWorkspace'
 import { submitFeedback, type FeedbackInput } from '@/services/feedback'
+import { probeAgent } from '@/services/agent'
 import { API_BASE } from '@/services/http'
 
 interface LocalFeedback {
@@ -27,7 +28,27 @@ const contact = ref('')
 const submitting = ref(false)
 const submitted = ref(false)
 const error = ref('')
+const historyKey = computed(() => (auth.user?.id ? `${HISTORY_KEY}:${auth.user.id}` : ''))
 const history = ref<LocalFeedback[]>(restoreHistory())
+const checking = ref(false),
+  serviceState = ref('尚未检查')
+async function checkService() {
+  if (checking.value) return
+  checking.value = true
+  try {
+    const result = await probeAgent(5000)
+    serviceState.value = result.ok ? '智能体已连接' : result.health?.ok ? '模型未配置' : '未能连接智能体'
+  } finally {
+    checking.value = false
+  }
+}
+watch(historyKey, () => {
+  history.value = restoreHistory()
+  content.value = ''
+  contact.value = ''
+  submitted.value = false
+  error.value = ''
+})
 
 const categories = [
   { value: 'suggestion' as const, label: '功能建议', icon: 'spark' },
@@ -38,9 +59,9 @@ const categories = [
 
 const diagnostics = computed(() =>
   [
-    `页面：${route.fullPath}`,
+    `页面：${route.path}`,
     `空间：${selected.value.name}`,
-    `账号：${auth.user?.email || '未登录'}`,
+    `登录状态：${auth.user ? '已登录' : '未登录'}`,
     `API：${API_BASE}`,
     `浏览器：${navigator.userAgent}`,
     `时间：${new Date().toLocaleString('zh-CN')}`,
@@ -49,7 +70,7 @@ const diagnostics = computed(() =>
 
 function restoreHistory(): LocalFeedback[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]') as unknown
+    const parsed = JSON.parse(localStorage.getItem(historyKey.value) ?? '[]') as unknown
     return Array.isArray(parsed) ? (parsed.slice(0, 5) as LocalFeedback[]) : []
   } catch {
     return []
@@ -58,10 +79,18 @@ function restoreHistory(): LocalFeedback[] {
 
 function remember(item: LocalFeedback): void {
   history.value = [item, ...history.value].slice(0, 5)
-  localStorage.setItem(HISTORY_KEY, JSON.stringify(history.value))
+  if (!historyKey.value) return
+  try {
+    localStorage.setItem(historyKey.value, JSON.stringify(history.value))
+  } catch {
+    /* 反馈已提交，缓存失败不重复发送 */
+  }
 }
 
 async function sendFeedback(): Promise<void> {
+  if (submitting.value) return
+  const owner = historyKey.value
+  submitted.value = false
   if (content.value.trim().length < 5) {
     error.value = '请至少写 5 个字，方便我们理解问题。'
     return
@@ -74,6 +103,7 @@ async function sendFeedback(): Promise<void> {
       content: content.value.trim(),
       contact: contact.value.trim() || undefined,
     })
+    if (owner !== historyKey.value) return
     remember({
       id: result.id,
       category: categories.find((item) => item.value === category.value)?.label ?? '其他',
@@ -85,6 +115,7 @@ async function sendFeedback(): Promise<void> {
     submitted.value = true
     toast.pushToast('反馈已提交，感谢你的建议', 'success')
   } catch (err) {
+    if (owner !== historyKey.value) return
     error.value = err instanceof Error ? err.message : '反馈提交失败，请稍后重试'
   } finally {
     submitting.value = false
@@ -148,13 +179,13 @@ async function copyDiagnostics(): Promise<void> {
           <div class="help-faq">
             <details open>
               <summary><span>如何创建第一个活动页面？</span><Icon name="chevron" :size="15" /></summary>
-              <p>
-                打开「心晴模板」，选择适合的心理活动类型并点击“用这个模板创建”。进入页面工坊修改内容后发布。
-              </p>
+              <p>打开「活动模板」，选择适合的校园活动类型并点击“用这个模板创建”。进入页面工坊修改内容后发布。</p>
             </details>
             <details>
               <summary><span>页面发布后，为什么打不开？</span><Icon name="chevron" :size="15" /></summary>
-              <p>先确认活动状态为“已发布”，并且后端 8080 正在运行。如果页面提示“尚未发布”，请在编辑器中重新发布。</p>
+              <p>
+                先确认活动状态为“已发布”，且活动链接与最新发布的版本一致。如果页面提示“尚未发布”，请在编辑器中重新发布。
+              </p>
             </details>
             <details>
               <summary><span>报名数据和统计为什么是空的？</span><Icon name="chevron" :size="15" /></summary>
@@ -170,8 +201,8 @@ async function copyDiagnostics(): Promise<void> {
               </p>
             </details>
             <details>
-              <summary><span>如何切换工作空间？</span><Icon name="chevron" :size="15" /></summary>
-              <p>点击左侧空间卡片，在“心屿心理协会”“个人空间”和“心晴志愿队”之间切换。偏好设置里也可以切换当前空间。</p>
+              <summary><span>在哪里查看工作空间？</span><Icon name="chevron" :size="15" /></summary>
+              <p>当前使用一个校园工作空间，点击侧栏的空间卡片可查看身份说明。</p>
             </details>
           </div>
 
@@ -189,6 +220,7 @@ async function copyDiagnostics(): Promise<void> {
                 :key="item.value"
                 type="button"
                 :class="{ 'is-active': category === item.value }"
+                :disabled="submitting"
                 @click="category = item.value"
               >
                 <Icon :name="item.icon" :size="15" />{{ item.label }}
@@ -198,6 +230,7 @@ async function copyDiagnostics(): Promise<void> {
               <span>问题或建议</span>
               <textarea
                 v-model="content"
+                :disabled="submitting"
                 rows="6"
                 maxlength="3000"
                 placeholder="请描述发生了什么、你期待的结果，以及复现步骤…"
@@ -206,7 +239,12 @@ async function copyDiagnostics(): Promise<void> {
             </label>
             <label>
               <span>联系方式 <em>选填</em></span>
-              <input v-model="contact" maxlength="120" placeholder="邮箱 / 微信 / QQ，方便我们回复你" />
+              <input
+                v-model="contact"
+                :disabled="submitting"
+                maxlength="120"
+                placeholder="邮箱 / 微信 / QQ，方便我们回复你"
+              />
             </label>
             <p v-if="error" class="feedback-error"><Icon name="alert" :size="13" />{{ error }}</p>
             <p v-if="submitted" class="feedback-success">
@@ -228,24 +266,26 @@ async function copyDiagnostics(): Promise<void> {
             <h2>快速入口</h2>
             <RouterLink to="/projects"
               ><Icon name="home" :size="15" /><span
-                ><strong>运营概览</strong><small>管理全部心晴活动</small></span
+                ><strong>运营概览</strong><small>管理全部校园活动</small></span
               ></RouterLink
             >
             <RouterLink to="/templates"
               ><Icon name="grid" :size="15" /><span
-                ><strong>心晴模板</strong><small>从心理活动结构开始</small></span
+                ><strong>活动模板</strong><small>从校园活动结构开始</small></span
               ></RouterLink
             >
             <RouterLink to="/campus"
               ><Icon name="pin" :size="15" /><span
-                ><strong>心理活动</strong><small>查看已发布的心晴活动</small></span
+                ><strong>校园活动</strong><small>查看已发布的校园活动</small></span
               ></RouterLink
             >
           </section>
           <section class="help-side-card">
-            <h2>系统状态</h2>
-            <div class="health-row"><i class="ok" /><span>业务后端</span><strong>8080</strong></div>
-            <div class="health-row"><i /><span>智能体</span><strong>自动降级</strong></div>
+            <h2>服务检查</h2>
+            <p role="status">{{ checking ? '检查中…' : serviceState }}</p>
+            <button class="app-button app-button--secondary" :disabled="checking" @click="checkService">
+              检查连接
+            </button>
             <p class="help-api">{{ API_BASE }}</p>
           </section>
           <section v-if="history.length" class="help-side-card">

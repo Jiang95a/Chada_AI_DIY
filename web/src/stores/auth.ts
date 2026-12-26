@@ -15,13 +15,15 @@ export const useAuthStore = defineStore('auth', () => {
   const loading = ref(false)
   const error = ref('')
 
-  const isAuthenticated = computed(() => Boolean(getAccessToken()))
+  const isAuthenticated = computed(() => Boolean(user.value && getAccessToken()))
+  let session = 0
 
   async function login(email: string, password: string): Promise<void> {
     loading.value = true
     error.value = ''
     try {
       const result = await loginApi(email, password)
+      session++
       user.value = result.user
     } catch (err) {
       error.value = err instanceof Error ? err.message : '登录失败'
@@ -36,6 +38,7 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = ''
     try {
       const result = await registerApi(email, password, displayName)
+      session++
       user.value = result.user
     } catch (err) {
       error.value = err instanceof Error ? err.message : '注册失败'
@@ -46,12 +49,17 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function fetchMe(): Promise<void> {
-    if (!getAccessToken()) return
-    try {
-      user.value = await getMe()
-    } catch {
-      clearTokens()
+    if (!getAccessToken()) {
       user.value = null
+      return
+    }
+    const request = ++session
+    try {
+      const current = await getMe()
+      if (request === session && getAccessToken() && current?.id) user.value = current
+    } catch {
+      // Network failures are not proof of logout. The HTTP client clears rejected credentials.
+      if (request === session && !getAccessToken()) user.value = null
     }
   }
 
@@ -59,7 +67,9 @@ export const useAuthStore = defineStore('auth', () => {
     loading.value = true
     error.value = ''
     try {
-      user.value = await updateMe(displayName.trim())
+      const request = session
+      const profile = await updateMe(displayName.trim())
+      if (request === session && getAccessToken()) user.value = profile
     } catch (err) {
       error.value = err instanceof Error ? err.message : '个人资料更新失败'
       throw err
@@ -69,6 +79,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function logout(): Promise<void> {
+    session++
     try {
       await logoutApi()
     } finally {
