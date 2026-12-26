@@ -14,28 +14,8 @@ import ModelCheck from '@/components/studio/ModelCheck.vue'
 import PlanPanel from '@/components/studio/PlanPanel.vue'
 import type { Doc } from '@/types/editor'
 
-const EXAMPLES = [
-  {
-    title: '摄影社招新',
-    prompt: '校园摄影社秋季招新，包含社团介绍、活动方向和报名表',
-    icon: 'users',
-  },
-  {
-    title: '心晴游园会',
-    prompt: '考试周心晴游园会，设置五个解压互动摊位，需要匿名报名',
-    icon: 'calendar',
-  },
-  {
-    title: '创作放映夜',
-    prompt: '校园短片放映夜，展示影片介绍、时间表、观众预约和映后讨论',
-    icon: 'check-circle',
-  },
-  {
-    title: '职业体验日',
-    prompt: '职业体验日，包含校友分享、实习方向选择和分场次报名',
-    icon: 'clock',
-  },
-]
+import { DOMAINS as EXAMPLES, matchScene } from '@/services/creationScenes'
+import { templateById } from '@/data/templates'
 
 const route = useRoute()
 const router = useRouter()
@@ -81,14 +61,6 @@ async function refreshStatus(): Promise<void> {
 function useExample(text: string): void {
   prompt.value = text
   void nextTick(() => textareaRef.value?.focus())
-}
-
-function guessType(text: string): string {
-  if (/心理|关怀|心晴|团辅/.test(text)) return '心理活动'
-  if (/招新|纳新|社团/.test(text)) return '社团招新'
-  if (/实习|竞赛|职业|生涯/.test(text)) return '生涯探索'
-  if (/创作|摄影|展览|艺术|放映/.test(text)) return '艺术创作'
-  return '校园活动'
 }
 
 async function generate(): Promise<void> {
@@ -167,7 +139,7 @@ async function generate(): Promise<void> {
 }
 
 async function createFromResult(): Promise<void> {
-  if (!result.value || busy.value) return
+  if (!result.value || busy.value || prompt.value.trim() !== sourcePrompt.value) return
   busy.value = true
   step.value = '正在创建项目…'
   try {
@@ -175,7 +147,7 @@ async function createFromResult(): Promise<void> {
     const title = doc.title?.trim() || sourcePrompt.value.slice(0, 24) || '未命名活动'
     const project = await projectStore.createProjectRemote({
       title,
-      type: guessType(sourcePrompt.value),
+      type: templateById(matchScene(sourcePrompt.value))?.name ?? '校园活动',
       org: doc.meta.org,
       document: doc,
     })
@@ -191,7 +163,7 @@ async function createFromResult(): Promise<void> {
 
 onMounted(async () => {
   const queryPrompt = typeof route.query.prompt === 'string' ? route.query.prompt : ''
-  if (queryPrompt) prompt.value = queryPrompt
+  if (queryPrompt) prompt.value = queryPrompt.slice(0, 1000)
   await refreshStatus()
   if (queryPrompt) textareaRef.value?.focus({ preventScroll: true })
 })
@@ -204,7 +176,7 @@ onMounted(async () => {
         <div>
           <p class="eyebrow">AI Activity Builder</p>
           <h1>让 AI 一起构思校园活动</h1>
-          <p>描述活动对象、参与方式和需要收集的信息，AI 会规划页面、组件与安心参与流程。</p>
+          <p>描述活动对象、参与方式和需要收集的信息，AI 会规划页面与参与流程。未连接模型时使用本地模板。</p>
         </div>
         <div :class="`ai-status is-${status}`"><i />{{ statusLabel }}</div>
       </header>
@@ -225,7 +197,13 @@ onMounted(async () => {
             <small>点击后填入示例，不会创建项目</small>
           </div>
           <div class="ai-scene-grid">
-            <button v-for="example in EXAMPLES" :key="example.title" type="button" @click="useExample(example.prompt)">
+            <button
+              v-for="example in EXAMPLES"
+              :key="example.title"
+              type="button"
+              :disabled="busy"
+              @click="useExample(example.prompt)"
+            >
               <span><Icon :name="example.icon" :size="18" /></span>
               <div>
                 <strong>{{ example.title }}</strong>
@@ -242,10 +220,12 @@ onMounted(async () => {
           <div class="ai-composer">
             <textarea
               ref="textareaRef"
+              aria-label="活动需求"
+              :disabled="busy"
               v-model="prompt"
               rows="5"
               maxlength="1000"
-              placeholder="例如：做一个考试周心晴游园会页面，要有活动介绍、摊位安排、匿名报名和保密说明，整体风格温柔、安静…"
+              placeholder="例如：校园短片放映夜，地点：图书馆报告厅，限 80 人，需要观众预约和映后交流。"
               @keydown.ctrl.enter.prevent="generate"
               @keydown.meta.enter.prevent="generate"
             />
@@ -279,11 +259,11 @@ onMounted(async () => {
             <ol>
               <li>
                 <b>01</b>
-                <div><strong>规划安心参与流程</strong><small>活动介绍、参与说明、表单和确认页</small></div>
+                <div><strong>规划参与流程</strong><small>活动介绍、参与说明、表单和确认页</small></div>
               </li>
               <li>
                 <b>02</b>
-                <div><strong>匹配合适组件</strong><small>活动信息、保密提示、参与表和按钮</small></div>
+                <div><strong>匹配合适组件</strong><small>活动信息、选项、参与表和按钮</small></div>
               </li>
               <li>
                 <b>03</b>
@@ -295,8 +275,8 @@ onMounted(async () => {
           <article class="ai-guide-note">
             <Icon name="wand" :size="18" />
             <div>
-              <strong>不做心理判断，只帮助组织活动</strong>
-              <p>AI 只生成页面与文案建议，不进行心理诊断，也不替组织者判断参与者的心理状态。</p>
+              <strong>发布前，核对活动安排</strong>
+              <p>请确认时间、地点和名额，只收集活动需要的信息。支持类页面不提供心理诊断。</p>
             </div>
           </article>
         </aside>
@@ -323,7 +303,7 @@ onMounted(async () => {
           <span
             >{{ result.note }}{{ prompt.trim() !== sourcePrompt ? ' · 输入已修改，请重新生成以更新草稿' : '' }}</span
           >
-          <button type="button" @click="generate"><Icon name="refresh" :size="14" />换一个方案</button>
+          <button type="button" :disabled="busy" @click="generate"><Icon name="refresh" :size="14" />重新生成</button>
           <button
             class="ai-result-create"
             type="button"
@@ -340,6 +320,13 @@ onMounted(async () => {
 
 <style scoped>
 .ai-page {
+  --brand-600: #172c48;
+  --brand-700: #294763;
+  --brand-50: #fff0e3;
+  --brand-200: #ec8069;
+  --brand-400: #db604c;
+  --surface: #fffdf7;
+  overflow-wrap: anywhere;
   width: 100%;
   max-width: 1220px;
   margin: 0 auto;
@@ -371,7 +358,7 @@ onMounted(async () => {
 .eyebrow {
   margin: 0;
   color: var(--ink-400, #98a2b3);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.13em;
   text-transform: uppercase;
@@ -389,7 +376,7 @@ onMounted(async () => {
   background: #fff;
   font-size: 10px;
   font-weight: 650;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .ai-status i {
@@ -426,6 +413,7 @@ onMounted(async () => {
 }
 
 .ai-builder-card {
+  border-top: 4px solid #ec8069;
   padding: 24px;
 }
 
@@ -450,7 +438,7 @@ onMounted(async () => {
 
 .ai-builder-intro > div > span {
   color: var(--brand-600);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.1em;
 }
@@ -482,7 +470,7 @@ onMounted(async () => {
 
 .ai-section-label small {
   color: var(--ink-400, #98a2b3);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .ai-section-label--composer {
@@ -543,9 +531,9 @@ onMounted(async () => {
 .ai-scene-grid small {
   overflow: hidden;
   color: var(--ink-400, #98a2b3);
-  font-size: 9px;
+  font-size: 12px;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .ai-scene-grid button > svg {
@@ -592,7 +580,7 @@ onMounted(async () => {
   justify-content: space-between;
   padding: 5px 16px 11px;
   color: var(--ink-400, #98a2b3);
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .ai-composer-tools > span:first-child {
@@ -626,7 +614,7 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   color: var(--ink-500, #667085);
-  font-size: 9px;
+  font-size: 12px;
 }
 
 .ai-composer-actions > a:hover {
@@ -690,7 +678,7 @@ onMounted(async () => {
 
 .ai-guide-kicker {
   color: var(--brand-600);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.1em;
 }
@@ -722,7 +710,7 @@ onMounted(async () => {
   border-radius: 8px;
   color: var(--brand-600);
   background: var(--brand-50);
-  font-size: 8px;
+  font-size: 11px;
   place-items: center;
 }
 
@@ -740,7 +728,7 @@ onMounted(async () => {
 
 .ai-guide-card li small {
   color: var(--ink-400, #98a2b3);
-  font-size: 8px;
+  font-size: 11px;
   line-height: 1.55;
 }
 
@@ -748,8 +736,8 @@ onMounted(async () => {
   display: flex;
   gap: 10px;
   padding: 17px;
-  color: #087f5b;
-  background: var(--mint-50);
+  color: #ad422d;
+  background: #fff0dc;
 }
 
 .ai-guide-note > svg {
@@ -757,14 +745,14 @@ onMounted(async () => {
 }
 
 .ai-guide-note strong {
-  color: #056648;
+  color: #172c48;
   font-size: 10px;
 }
 
 .ai-guide-note p {
   margin-top: 5px;
-  color: #41836f;
-  font-size: 8px;
+  color: #495064;
+  font-size: 11px;
   line-height: 1.65;
 }
 
@@ -782,7 +770,7 @@ onMounted(async () => {
 
 .ai-result > header span {
   color: var(--brand-600);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 800;
 }
 
@@ -794,7 +782,7 @@ onMounted(async () => {
 
 .ai-result > header em {
   color: var(--ink-400, #98a2b3);
-  font-size: 9px;
+  font-size: 12px;
   font-style: normal;
 }
 
@@ -823,7 +811,7 @@ onMounted(async () => {
 
 .ai-result-pages b {
   color: var(--ink-300, #d0d5dd);
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .ai-result-pages strong {
@@ -832,13 +820,13 @@ onMounted(async () => {
   color: var(--ink-800, #1e293b);
   font-size: 10px;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .ai-result-pages span {
   margin-top: 3px;
   color: var(--ink-400, #98a2b3);
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .ai-result > footer {
@@ -853,7 +841,7 @@ onMounted(async () => {
 .ai-result > footer > span {
   flex: 1;
   color: var(--ink-400, #98a2b3);
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .ai-result > footer button {
@@ -866,7 +854,7 @@ onMounted(async () => {
   border-radius: 9px;
   color: var(--ink-600, #475467);
   background: #fff;
-  font-size: 9px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -889,6 +877,13 @@ onMounted(async () => {
 
 @media (max-width: 720px) {
   .ai-page {
+    --brand-600: #172c48;
+    --brand-700: #294763;
+    --brand-50: #fff0e3;
+    --brand-200: #ec8069;
+    --brand-400: #db604c;
+    --surface: #fffdf7;
+    overflow-wrap: anywhere;
     padding: 20px 16px 32px;
   }
 

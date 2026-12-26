@@ -1,7 +1,8 @@
 import type { Block, BlockPlan, BlockType, Doc, DocMeta, DocPlan, Page, PageRole, Theme } from '@/types/editor'
 import { isBlockType } from '@/types/editor'
 import { createBlock, DEFAULT_THEME } from '@/data/blockCatalog'
-import { templateById, TEMPLATES } from '@/data/templates'
+import { templateById, newDocFromBuild } from '@/data/templates'
+import { matchScene } from './creationScenes'
 import { linkPages, makePage } from '@/utils/doc'
 import { uid, slugify } from '@/utils/misc'
 
@@ -62,8 +63,8 @@ function toType(token: string): BlockType | null {
 
 const ROLE_BY_NAME: { test: RegExp; role: PageRole }[] = [
   { test: /首页|主页|欢迎/, role: 'home' },
-  { test: /表单|报名|投票|打卡|填写|问卷/, role: 'form' },
-  { test: /成功|完成|谢谢|结果/, role: 'success' },
+  { test: /成功|完成|谢谢|结果|提交确认/, role: 'success' },
+  { test: /表单|报名|投票|打卡|填写|问卷|预约|投稿/, role: 'form' },
 ]
 
 export function inferRole(pageName: string, fallback: PageRole = 'content'): PageRole {
@@ -418,80 +419,62 @@ export function docToPlan(doc: Doc, reason: string, source: DocPlan['source'] = 
 /* 本地规则生成（后端没起来 / 没配 Key 时的完整替代路径）                         */
 /* ------------------------------------------------------------------------- */
 
-interface SceneRule {
-  id: string
-  test: RegExp
-  label: string
-}
-
-const SCENE_RULES: SceneRule[] = [
-  { id: 'recruit', test: /心理社团|招新|纳新|招募|新成员|加入我们/, label: '心理社团招新' },
-  { id: 'vote', test: /知识问答|心理科普|科普|问答|测试/, label: '心理知识问答' },
-  { id: 'checkin', test: /自我关怀|正念|打卡|练习|习惯|情绪/, label: '自我关怀打卡' },
-  {
-    id: 'signup',
-    test: /游园|团辅|报名|分享会|讲座|沙龙|活动/,
-    label: '心晴活动',
-  },
-]
-
-function detectScene(prompt: string): SceneRule {
-  return SCENE_RULES.find((rule) => rule.test.test(prompt)) ?? SCENE_RULES[3]!
+function cleanRequest(prompt: string) {
+  return prompt
+    .trim()
+    .replace(/^(?:请)?(?:帮我|给我|我想|我要)?(?:做|制作|生成|创建|设计|举办|组织)(?:一个|一场|一份|个)?\s*/, '')
 }
 
 function extractTitle(prompt: string): string {
-  const quoted = prompt.match(/[「『“"]([^」』”"]{2,24})[」』”"]/)
+  const quoted = prompt.match(/[「『“"《]([^」』”"》]{2,40})[」』”"》]/)
   if (quoted?.[1]) return quoted[1].trim()
-
-  const named = prompt.match(/([\u4e00-\u9fa5A-Za-z0-9]{2,16}(?:社|协会|学生会|部门|小组))/)
-  const event = prompt.match(/([\u4e00-\u9fa5A-Za-z0-9]{2,18}(?:招新|打卡|投票|比赛|讲座|夜跑|分享会|训练营|活动))/)
-  if (named?.[1] && event?.[1]) {
-    // 「摄影社」+「摄影社招新」会拼成「摄影社 摄影社招新」，很难看
-    return event[1].includes(named[1]) ? event[1] : `${named[1]} ${event[1]}`
-  }
-  if (event?.[1]) return event[1]
-  if (named?.[1]) return `${named[1]}招新`
-  return ''
+  const first = cleanRequest(prompt)
+    .split(/[，。；,;！\n]/)[0]
+    ?.replace(/(?:的)?(?:页面|报名页|活动页)$/, '')
+    .trim()
+  if (!first || first.length > 30 || /(?:地点|名额|主办|时间|\d+月|\d+人|需要|包含)/.test(first)) return ''
+  return first
 }
 
 function extractMeta(prompt: string): Partial<DocMeta> {
   const meta: Partial<DocMeta> = {}
-
-  const time = prompt.match(/(\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*(?:周|星期)[一二三四五六日])?(?:\s*\d{1,2}[:：]\d{2})?)/)
-  if (time?.[1]) meta.startAt = time[1]
-
-  const place = prompt.match(
-    /(?:地点|在|于)\s*[:：]?\s*([\u4e00-\u9fa5A-Za-z0-9]{2,10}(?:楼|室|厅|场|馆|教室|操场|广场|食堂|中心|报告厅))/
-  )
-  if (place?.[1]) meta.place = place[1]
-
-  const capacity = prompt.match(/(\d{1,4})\s*(?:个)?人/)
-  if (capacity?.[1]) {
-    const value = Number(capacity[1])
-    if (value > 0 && value < 10000) meta.capacity = value
+  const time =
+    /(?:\d{4}年)?\d{1,2}\s*月\s*\d{1,2}\s*日(?:\s*(?:周|星期)[一二三四五六日])?(?:\s*(?:晚上?|上午|下午)?\d{1,2}(?:[:：]\d{2}|点半?))?/g
+  for (const match of prompt.matchAll(time)) {
+    if (/截止(?:时间|到)?[：:\s]*$/.test(prompt.slice(0, match.index))) meta.deadline = match[0]
+    else if (!meta.startAt) meta.startAt = match[0]
   }
-
-  const org = prompt.match(/([\u4e00-\u9fa5]{2,12}(?:社|协会|学生会|团委|部|小组))/)
-  if (org?.[1]) meta.org = org[1]
-
+  const place =
+    prompt.match(/地点[：:\s]*([^，,。；;\n]{1,32})/) ??
+    prompt.match(
+      /(?:在|于)\s*([\u4e00-\u9fa5A-Za-z0-9]{1,14}(?:楼|室|厅|场|馆|教室|操场|广场|食堂|中心|报告厅)(?:\s*\d{2,4})?|[一二三四五六七八九]教\s*\d{2,4})/
+    )
+  if (place?.[1]) meta.place = place[1].trim()
+  const capacity =
+    prompt.match(/(?:^|\D)(\d{1,4})\s*(?:个)?人(?!组)/) ??
+    prompt.match(/(?:限额|名额|限招|限报)[：:\s]*(\d{1,4})(?!\d)/)
+  if (capacity?.[1]) meta.capacity = Number(capacity[1])
+  const org =
+    prompt.match(/(?:主办方?|组织者)[：:]+\s*([^，,。；;\n]{1,30})/) ??
+    cleanRequest(prompt).match(/^([\u4e00-\u9fa5]{2,12}?(?:社(?!团)|协会|学生会|团委|小组))/)
+  if (org?.[1]) meta.org = org[1].trim()
   return meta
 }
 
-function patchInfoCards(pages: Page[], meta: DocMeta): void {
-  for (const page of pages) {
-    for (const block of page.blocks) {
-      if (block.type !== 'infoCard' || !Array.isArray(block.props.items)) continue
-      block.props.items = block.props.items.map((item: any) => {
-        if (item.label.includes('时间') && meta.startAt) return { ...item, value: meta.startAt }
-        if (item.label.includes('地点') && meta.place) return { ...item, value: meta.place }
-        if ((item.label.includes('主办') || item.label.includes('社团')) && meta.org) {
-          return { ...item, value: meta.org }
-        }
-        if (item.label.includes('名额') && meta.capacity) return { ...item, value: `${meta.capacity} 人` }
-        return item
-      })
+/** 同步首页，不改动模板的其他页面标题或用户设计的结构。 */
+export function personalizeDoc(doc: Doc, title: string, org: string): Doc {
+  doc.title = title.trim().slice(0, 40) || doc.title
+  doc.meta.org = org.trim() || doc.meta.org
+  const home = doc.pages.find((page) => page.role === 'home')
+  for (const block of home?.blocks ?? []) {
+    if (title.trim() && (block.type === 'nav' || block.type === 'banner')) block.props.title = doc.title
+    if (block.type === 'infoCard' && Array.isArray(block.props.items)) {
+      for (const item of block.props.items) {
+        if (item?.icon === 'org' && org.trim()) item.value = doc.meta.org
+      }
     }
   }
+  return doc
 }
 
 export interface LocalResult {
@@ -505,44 +488,43 @@ export interface LocalResult {
  * 关键词 → 场景模板 → 把用户话里的时间/地点/人数填进信息卡片。
  */
 export function localDoc(prompt: string, base?: Doc): LocalResult {
-  const scene = detectScene(prompt)
-  const template = templateById(scene.id) ?? TEMPLATES[0]!
+  const template = templateById(matchScene(prompt))!
   const build = template.build()
-
   const extracted = extractMeta(prompt)
-  const title = extractTitle(prompt) || build.title
-  const meta: DocMeta = { ...build.meta, ...extracted }
-
-  if (!meta.org) meta.org = build.meta.org
-
-  const pages = build.pages
-  patchInfoCards(pages, meta)
-
-  // 用户说了活动名，就把首页的导航和 Banner 标题一起改掉，别让模板文案露馅
-  const home = pages.find((page) => page.role === 'home')
-  if (home) {
-    for (const block of home.blocks) {
-      if (block.type === 'nav' && title) block.props.title = title.slice(0, 12)
-      if (block.type === 'banner') {
-        if (title) block.props.title = title
-        block.props.subtitle = block.props.subtitle || `${meta.org}主办`
+  // 历史支持模板自带演示日期与地点；本地生成不可把它们当作用户提供的安排。
+  build.meta = { org: '', place: '', startAt: '', deadline: '', contact: '', capacity: 0, ...extracted }
+  const title = extractTitle(prompt) || template.name
+  const doc = personalizeDoc(newDocFromBuild({ ...build, title }, base), title, build.meta.org)
+  const home = doc.pages.find((page) => page.role === 'home')!
+  const { startAt, place, org, capacity, deadline } = doc.meta
+  const items = [
+    { icon: 'time', label: '时间', value: startAt },
+    { icon: 'place', label: '地点', value: place },
+    { icon: 'org', label: '主办', value: org },
+    { icon: 'people', label: '名额', value: capacity ? `${capacity} 人` : '' },
+    ...(deadline ? [{ icon: 'time', label: '截止', value: deadline }] : []),
+  ].map((item) => ({ ...item, id: uid('it'), value: item.value || '待补充' }))
+  const card = home.blocks.find((block) => block.type === 'infoCard')
+  if (card) card.props.items = items
+  else home.blocks.splice(2, 0, createBlock('infoCard', { items }))
+  if (['signup', 'vote', 'recruit', 'checkin'].includes(template.id)) {
+    for (const page of doc.pages) {
+      for (const block of page.blocks) {
+        if (block.type === 'nav') block.props.right = ''
+        if (block.type === 'banner') block.props.subtitle = template.tagline
+        if (page.role === 'success' && block.type === 'text' && ['recruit', 'signup'].includes(template.id)) {
+          block.props.text = '请以首页活动安排为准。'
+        }
+        if (template.id === 'signup' && block.type === 'form') {
+          block.props.fields = block.props.fields.filter((field: { label: string }) => field.label !== '预计到场时间')
+        }
       }
     }
   }
 
-  const doc: Doc = {
-    id: base?.id ?? uid('doc'),
-    title,
-    slug: base?.slug ?? slugify(title),
-    theme: build.theme,
-    pages,
-    meta,
-    createdAt: base?.createdAt ?? Date.now(),
-    updatedAt: Date.now(),
-    published: base?.published ?? null,
-  }
-
   const filled: string[] = []
+  if (extracted.deadline) filled.push(`截止「${extracted.deadline}」`)
+  if (extracted.org) filled.push(`主办「${extracted.org}」`)
   if (extracted.startAt) filled.push(`时间「${extracted.startAt}」`)
   if (extracted.place) filled.push(`地点「${extracted.place}」`)
   if (extracted.capacity) filled.push(`人数「${extracted.capacity}」`)
@@ -567,11 +549,11 @@ const PLAN_SCHEMA = `{
   "title": "活动名称",
   "intent": "你理解到的需求",
   "reason": "为什么这样排页面",
-  "theme": { "primary": "#2d5046", "accent": "#b88c72", "bg": "#faf8f5", "text": "#1f3129" },
+  "theme": { "primary": "#172c48", "accent": "#ec8069", "bg": "#faf6ed", "text": "#182940" },
   "meta": { "org": "", "startAt": "", "place": "", "deadline": "", "capacity": 0 },
   "pages": [
     { "name": "首页", "role": "home", "blocks": [
-      { "type": "nav", "props": { "title": "社团名" } },
+      { "type": "nav", "props": { "title": "活动名称" } },
       { "type": "banner", "props": { "title": "主标题", "subtitle": "副标题" } },
       { "type": "infoCard", "props": { "title": "活动信息", "items": [ { "icon": "time", "label": "时间", "value": "" } ] } },
       { "type": "button", "props": { "text": "立即报名", "action": { "type": "page", "targetRole": "form" } } }
@@ -581,14 +563,14 @@ const PLAN_SCHEMA = `{
 
 export function buildPlanPrompt(prompt: string): string {
   return [
-    `帮我做一个「${prompt}」的校园心理活动页面。`,
+    `帮我做一个「${prompt}」的校园活动页面。`,
     '请把页面方案写成下面的 JSON 结构，只输出 JSON：',
     PLAN_SCHEMA,
     '规则：',
     '1. block 的 type 只能用：nav/banner/heading/text/image/infoCard/button/form/radio/checkbox/qrcode/divider/countdown；',
     '2. 页面 3~5 个，role 只用 home/content/form/success，最后要有 form 页和 success 页；',
     '3. 用户没提供的时间、地点、人数一律留空字符串或 0，不要编造；',
-    '4. 文案要短、温柔、口语化，别用「诚挚邀请」这类公文腔。',
+    '4. 按招新、展映创作、生涯或支持活动的需求设计参与方式，文案简明、口语化，别用「诚挚邀请」这类公文腔。',
     '5. 只帮助组织活动，不做心理诊断，不生成风险判断或治疗建议。',
     '6. 需要收集敏感信息时，加入说明用途、查看范围和匿名选项。',
   ].join('\n')

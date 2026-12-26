@@ -11,7 +11,10 @@ export interface TemplateBuild {
   pages: Page[]
 }
 
+export type CreationDomain = 'club' | 'creative' | 'career' | 'support'
+
 export interface TemplateDef {
+  domain: CreationDomain
   id: string
   name: string
   scene: string
@@ -52,7 +55,7 @@ function themeOf(presetId: string, patch: Partial<Theme> = {}): Theme {
 
 function meta(patch: Partial<DocMeta> = {}): DocMeta {
   return {
-    org: '校园社团',
+    org: '',
     startAt: '',
     place: '',
     deadline: '',
@@ -62,606 +65,232 @@ function meta(patch: Partial<DocMeta> = {}): DocMeta {
   }
 }
 
-/* ------------------------------------------------------------------------- */
-/* 演示文档：摄影社招新（四页，13 种组件全用上）                                  */
-/* ------------------------------------------------------------------------- */
+// 新模板不预填时间、组织者或名额，避免把示例当成真实安排发布。
+interface CampusScene {
+  id: string
+  domain: CreationDomain
+  name: string
+  scene: string
+  icon: string
+  intro: string
+  detail: string
+  instructions: string
+  action: string
+  question: string
+  choices: string[]
+  confirmation: string
+  contact?: boolean
+}
 
-function buildPhotographyRecruit(): TemplateBuild {
-  const interview = dateOffset(5, 19, 0)
-  const deadline = dateOffset(4, 22, 0)
+const campusScenes: CampusScene[] = [
+  {
+    id: 'club',
+    domain: 'club',
+    name: '社团招新',
+    scene: '社团 / 成员招募',
+    icon: 'users',
+    intro: '从一次体验开始，找到愿意一起做事的伙伴。',
+    detail: '社团介绍',
+    instructions:
+      '策划组一起想点子、排流程；内容组记录活动、制作推文；现场组负责布置和接待。初次参加可以先来旁听，再决定方向。',
+    action: '报名加入',
+    question: '想先了解哪个方向？',
+    choices: ['活动策划', '内容创作', '现场执行', '先来体验'],
+    confirmation: '报名已收到，请留意社团的后续通知。',
+    contact: true,
+  },
+  {
+    id: 'screening',
+    domain: 'creative',
+    name: '校园短片放映夜',
+    scene: '展映 / 观众预约',
+    icon: 'image',
+    intro: '从校园里的小事出发，看一场同学们拍的短片。',
+    detail: '片单与映后交流',
+    instructions:
+      '开场先听主创介绍拍摄缘起，再按片单依次放映。映后留下来聊聊印象最深的镜头，也可以只观影。请勿现场录屏。',
+    action: '预约观影',
+    question: '想参加哪一段？',
+    choices: ['仅观影', '观影与映后讨论'],
+    confirmation: '预约已收到。请在开场前入座，并把手机调至静音。',
+  },
+  {
+    id: 'career',
+    domain: 'career',
+    name: '职业体验日',
+    scene: '生涯 / 分场报名',
+    icon: 'rocket',
+    intro: '跟校友聊聊一份工作的日常，把下一步变得具体。',
+    detail: '分场安排',
+    instructions:
+      '先听校友分享实习与求职经历，再选择一个分场。简历场带一份去掉个人信息的简历，模拟面试场准备一分钟自我介绍。',
+    action: '预约分场',
+    question: '想参加哪个分场？',
+    choices: ['实习方向探索', '简历工作坊', '模拟面试'],
+    confirmation: '分场意向已收到，请按所选方向准备材料。',
+    contact: true,
+  },
+  {
+    id: 'support',
+    domain: 'support',
+    name: '同伴支持活动',
+    scene: '支持 / 自愿参与',
+    icon: 'spark',
+    intro: '留一点时间，和同伴一起歇一歇。可以只听，不必讲自己的故事。',
+    detail: '参与与隐私说明',
+    instructions:
+      '先熟悉场地，再自由选择交流或安静休息。请尊重彼此的边界，不录音、不转述。可以随时离开。本活动不提供诊断或治疗。',
+    action: '匿名报名',
+    question: '更喜欢怎样参与？',
+    choices: ['安静旁听', '参加交流', '到场再决定'],
+    confirmation: '已收到你的参与意向。现场可以自由选择参与方式。',
+  },
+  {
+    id: 'showcase',
+    domain: 'creative',
+    name: '校园作品征集',
+    scene: '创作 / 作品投稿',
+    icon: 'image',
+    intro: '用文字、照片或影像，留下属于你的校园片段。',
+    detail: '投稿说明',
+    instructions:
+      '请提交原创作品的可访问链接，附上作品标题。作品涉及他人肖像时，请先获得授权。投稿不等于同意公开展出，展出前另行确认。',
+    action: '提交作品',
+    question: '作品类型',
+    choices: ['摄影', '短片', '插画与设计', '文字'],
+    confirmation: '作品信息已收到，请保持链接有效。',
+    contact: true,
+  },
+  {
+    id: 'ballot',
+    domain: 'creative',
+    name: '作品人气票选',
+    scene: '展览 / 观众投票',
+    icon: 'check-circle',
+    intro: '逛完展览，投给最打动你的那件作品。',
+    detail: '投票说明',
+    instructions: '按展板上的作品编号选择一件作品。提交前请核对编号，投票结果由主办方汇总后公布。',
+    action: '参与投票',
+    question: '你最喜欢哪一件作品？',
+    choices: ['作品 01', '作品 02', '作品 03'],
+    confirmation: '投票已收到，谢谢你支持校园创作。',
+  },
+  {
+    id: 'question-box',
+    domain: 'support',
+    name: '匿名心事提问箱',
+    scene: '支持 / 匿名提问',
+    icon: 'spark',
+    intro: '留下一个希望在分享会上讨论的问题，不必署名。请勿提交真实姓名、联系方式或其他可识别个人的信息。',
+    detail: '提问与隐私说明',
+    instructions:
+      '问题供主办方整理分享会话题，请勿包含自己或他人的身份信息。提问箱不提供即时回复或紧急援助，有紧急危险请立即联系当地急救服务。',
+    action: '匿名提问',
+    question: '希望讨论哪个话题？',
+    choices: ['校园生活', '学习压力', '人际相处', '其他'],
+    confirmation: '问题已收到，谢谢你为分享会提供话题。',
+  },
+  {
+    id: 'event',
+    domain: 'club',
+    name: '校园活动报名',
+    scene: '校园 / 活动报名',
+    icon: 'calendar',
+    intro: '看看活动安排，选一种适合自己的参与方式。',
+    detail: '参与说明',
+    instructions: '报名时请选择参与方式。到场后请向工作人员出示确认页，志愿者请先到服务台了解分工。',
+    action: '立即报名',
+    question: '你希望如何参加？',
+    choices: ['现场参与', '志愿服务'],
+    confirmation: '报名已收到，请保留本页以便到场确认。',
+  },
+]
 
-  const home = makePage('首页', 'home', [
-    block('nav', { title: '光影摄影社', right: '2026 秋招', showBack: false }),
-    block('banner', {
-      title: '把秋天装进相机里',
-      subtitle: '光影摄影社 2026 秋季招新',
-      image: placeholder('ink'),
-      height: 258,
-    }),
-    block('countdown', {
-      target: deadline.iso,
-      label: '报名截止还有',
-      doneText: '报名已截止',
-    }),
-    block('infoCard', {
-      title: '招新信息',
-      items: [
-        { id: uid('it'), icon: 'time', label: '面试时间', value: interview.label },
-        { id: uid('it'), icon: 'place', label: '地点', value: '三教 402 阶梯教室' },
-        { id: uid('it'), icon: 'people', label: '名额', value: '60 人（不限年级）' },
-        { id: uid('it'), icon: 'contact', label: '联系', value: '微信 shiguang2026' },
-      ],
-    }),
-    block('text', {
-      text: '我们不只有长枪短炮。手机也能拍。\n每周一次夜拍，每月一次外拍，期末办一次展。',
-    }),
-    block('button', {
-      text: '立即报名',
-      variant: 'primary',
-      full: true,
-      action: { type: 'page', pageId: '', url: '', targetRole: 'form' },
-    }),
-  ])
-
-  const about = makePage('社团介绍', 'content', [
-    block('nav', { title: '关于光影', right: '', showBack: true }),
-    block('heading', {
-      text: '一群爱拍照的人',
-      sub: '成立于 2016 年 · 累计 240+ 成员',
-      size: 'lg',
-    }),
-    block('text', {
-      text: '光影摄影社是校内最早成立的影像社团。我们有暗房、有器材柜、有每月一次的评片会。\n\n不管你是刚买第一台相机，还是已经在接商单，这里都有人陪你把照片拍得更好。',
-    }),
-    block('image', {
-      url: placeholder('ocean'),
-      caption: '2025 年秋 · 东山外拍',
-      ratio: '4:3',
-    }),
-    block('divider', { label: '我们拍什么' }),
-    block('text', {
-      text: '人像 · 街拍 · 风光 · 胶片冲洗 · 短片剪辑\n每周三晚 19:00 在 3 号楼 501 有固定活动，随时来蹭。',
-    }),
-  ])
-
-  const form = makePage('报名表单', 'form', [
-    block('nav', { title: '填写报名信息', right: '', showBack: true }),
-    block('text', {
-      text: '填完提交就行。我们会在 24 小时内微信联系你，面试当天带上你的三张作品（手机拍的也算）。',
-    }),
-    block('radio', {
-      question: '想加入哪个组？',
-      options: ['人像组', '街拍组', '风光组', '后期组'],
-      required: true,
-      hint: '没想好也没关系，面试时可以改',
-    }),
-    block('checkbox', {
-      question: '你感兴趣的方向',
-      options: ['外拍活动', '暗房冲洗', '短片拍摄', '社团宣传'],
-      required: false,
-      max: 2,
-      hint: '最多选 2 项',
-    }),
-    block('form', {
-      title: '基本信息',
-      buttonText: '提交报名',
-      successHint: '提交后请留意微信消息',
-      fields: [
-        {
-          id: uid('f'),
-          label: '姓名',
-          type: 'text',
-          required: true,
-          placeholder: '怎么称呼你',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: '学号',
-          type: 'text',
-          required: true,
-          placeholder: '用于核对身份',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: '手机号',
-          type: 'tel',
-          required: true,
-          placeholder: '11 位手机号',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: '微信号',
-          type: 'text',
-          required: true,
-          placeholder: '方便拉你进面试群',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: '你有相机吗？',
-          type: 'select',
-          required: true,
-          placeholder: '请选择',
-          options: ['有单反/微单', '只有手机', '想借社团的器材'],
-        },
-        {
-          id: uid('f'),
-          label: '说点什么',
-          type: 'textarea',
-          required: false,
-          placeholder: '最近拍的一张照片是怎样的？',
-          options: [],
-        },
-      ],
-    }),
-  ])
-
-  const success = makePage('报名成功', 'success', [
-    block('nav', { title: '报名成功', right: '', showBack: false }),
-    block('heading', {
-      text: '收到啦，欢迎加入',
-      sub: '我们已经记下你的报名信息',
-      size: 'xl',
-    }),
-    block('text', {
-      text: `面试时间：${interview.label}\n地点：三教 402 阶梯教室\n\n记得带上三张作品，手机拍的也算。`,
-    }),
-    block('qrcode', { url: '', label: '扫码进面试通知群', size: 138 }),
-    block('button', {
-      text: '返回首页',
-      variant: 'outline',
-      full: true,
-      action: { type: 'page', pageId: '', url: '', targetRole: 'home' },
-    }),
-  ])
-
-  const pages = [home, about, form, success]
-  linkPages(pages)
-
+function campusTemplate(scene: CampusScene): TemplateDef {
+  const { id, domain, name, icon, detail, action } = scene
+  const gradient: [string, string] = ['#172c48', '#ec8069']
   return {
-    title: '光影摄影社 · 2026 秋季招新',
-    theme: themeOf('graphite', {
-      primary: '#1f2937',
-      accent: '#f59e0b',
-      bg: '#faf8f5',
-      radius: 14,
-      buttonStyle: 'solid',
-      fontScale: 1,
-      spacing: 1,
-    }),
-    meta: meta({
-      org: '光影摄影社',
-      startAt: interview.withYear,
-      place: '三教 402 阶梯教室',
-      deadline: deadline.iso,
-      capacity: 60,
-      contact: '微信 shiguang2026',
-    }),
-    pages,
+    id,
+    domain,
+    name,
+    scene: scene.scene,
+    icon,
+    gradient,
+    tagline: `${detail} · ${action} · 提交确认`,
+    build() {
+      const nav = (title: string, showBack = true) => block('nav', { title, showBack })
+      const go = (text: string, targetRole: 'content' | 'form' | 'home') =>
+        block('button', { text, action: { type: 'page', pageId: '', url: '', targetRole } })
+      const home = makePage('首页', 'home', [
+        nav(name, false),
+        block('banner', {
+          title: name,
+          subtitle: scene.intro,
+          image: placeholder(domain === 'support' ? 'dawn' : 'dusk'),
+        }),
+        block('infoCard', {
+          title: '活动安排',
+          items: ['时间', '地点', '主办', '名额'].map((label, i) => ({
+            id: uid('it'),
+            label,
+            icon: ['time', 'place', 'org', 'people'][i],
+            value: '待补充',
+          })),
+        }),
+        go(detail, 'content'),
+        go(action, 'form'),
+      ])
+      const about = makePage(detail, 'content', [
+        nav(detail),
+        block('heading', { text: detail }),
+        block('text', { text: scene.instructions }),
+        go(action, 'form'),
+      ])
+      const field = (label: string, placeholder: string, required = false) => ({
+        id: uid('f'),
+        label,
+        type: 'text',
+        placeholder,
+        required,
+        options: [],
+      })
+      const fields = [field('昵称', '选填')]
+      if (id === 'question-box')
+        fields.splice(0, 1, { ...field('想问的问题', '请勿包含身份信息', true), type: 'textarea' })
+      if (id === 'showcase')
+        fields.push(field('作品标题', '给作品起个名字', true), field('作品链接', '请先检查访问权限', true))
+      if (scene.contact) fields.push(field('联系方式', '用于接收活动通知', true))
+      const form = makePage(action, 'form', [
+        nav(action),
+        block('text', {
+          text:
+            id === 'question-box'
+              ? scene.instructions
+              : scene.contact
+                ? '填写的信息供活动组织者联系和安排活动使用。'
+                : '无需实名，信息供组织者统计参与情况。请勿填写隐私信息。',
+        }),
+        block('radio', { question: scene.question, options: [...scene.choices], required: true }),
+        block('form', { title: action, fields, buttonText: '确认提交', successHint: '提交前请核对所选内容' }),
+      ])
+      const success = makePage('提交确认', 'success', [
+        nav('提交确认', false),
+        block('heading', { text: '提交成功', sub: scene.confirmation }),
+        go('返回首页', 'home'),
+      ])
+      const pages = [home, about, form, success]
+      linkPages(pages)
+      return {
+        title: name,
+        theme: { ...DEFAULT_THEME, primary: gradient[0], accent: gradient[1], bg: '#faf6ed', text: '#182940' },
+        meta: meta(),
+        pages,
+      }
+    },
   }
 }
 
-/* ------------------------------------------------------------------------- */
-/* 四个场景模板                                                                */
-/* ------------------------------------------------------------------------- */
-
-function buildSignup(): TemplateBuild {
-  const run = dateOffset(9, 18, 30)
-  const deadline = dateOffset(8, 20, 0)
-
-  const home = makePage('首页', 'home', [
-    block('nav', { title: '校园荧光夜跑', right: '', showBack: false }),
-    block('banner', {
-      title: '周五夜跑，一起发光',
-      subtitle: '第四届校园荧光夜跑 · 3 公里',
-      image: placeholder('dusk'),
-      height: 246,
-    }),
-    block('infoCard', {
-      title: '活动信息',
-      items: [
-        { id: uid('it'), icon: 'time', label: '时间', value: run.labelWithWeek },
-        { id: uid('it'), icon: 'place', label: '集合', value: '东区操场看台下' },
-        { id: uid('it'), icon: 'ticket', label: '费用', value: '免费（含荧光手环）' },
-      ],
-    }),
-    block('countdown', {
-      target: deadline.iso,
-      label: '报名截止还有',
-      doneText: '报名已截止',
-    }),
-    block('button', {
-      text: '我要参加',
-      variant: 'primary',
-      full: true,
-      action: { type: 'page', pageId: '', url: '', targetRole: 'form' },
-    }),
-  ])
-
-  const detail = makePage('路线说明', 'content', [
-    block('nav', { title: '路线与规则', right: '', showBack: true }),
-    block('heading', { text: '3 公里 · 两圈半', size: 'lg' }),
-    block('image', {
-      url: placeholder('forest'),
-      caption: '沿途经过图书馆、樱花园、南门',
-      ratio: '16:9',
-    }),
-    block('text', {
-      text: '1. 18:00 检录领手环，18:30 统一出发；\n2. 每个补给点可以打卡，集齐 3 个章有纪念徽章；\n3. 不计名次，走完全程也算完成。',
-    }),
-    block('divider', { label: '' }),
-    block('text', { text: '安全提示：穿反光衣物，膝盖有伤的别硬撑。' }),
-  ])
-
-  const form = makePage('报名', 'form', [
-    block('nav', { title: '报名信息', right: '', showBack: true }),
-    block('form', {
-      title: '参加者信息',
-      buttonText: '确认报名',
-      successHint: '提交后凭手机号现场检录',
-      fields: [
-        {
-          id: uid('f'),
-          label: '姓名',
-          type: 'text',
-          required: true,
-          placeholder: '请输入姓名',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: '学号',
-          type: 'text',
-          required: true,
-          placeholder: '请输入学号',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: '手机号',
-          type: 'tel',
-          required: true,
-          placeholder: '紧急联系人会用',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: 'T 恤尺码',
-          type: 'select',
-          required: true,
-          placeholder: '请选择',
-          options: ['S', 'M', 'L', 'XL'],
-        },
-      ],
-    }),
-    block('checkbox', {
-      question: '有需要提前说明的情况吗',
-      options: ['膝踝旧伤', '哮喘/心脏问题', '当天会晚到'],
-      required: false,
-      max: 3,
-      hint: '可多选，我们会单独联系你',
-    }),
-  ])
-
-  const success = makePage('报名成功', 'success', [
-    block('nav', { title: '报名成功', right: '', showBack: false }),
-    block('heading', { text: '周五见', sub: '凭手机号现场检录', size: 'xl' }),
-    block('text', {
-      text: '18:00 东区操场看台下领荧光手环，别迟到。\n下雨顺延到周六同一时间。',
-    }),
-    block('qrcode', { url: '', label: '扫码加入活动群', size: 132 }),
-  ])
-
-  const pages = [home, detail, form, success]
-  linkPages(pages)
-  return {
-    title: '第四届校园荧光夜跑',
-    theme: themeOf('sunset', { radius: 18 }),
-    meta: meta({
-      org: '校学生会体育部',
-      startAt: run.withYear,
-      place: '东区操场',
-      deadline: deadline.iso,
-      capacity: 200,
-      contact: '体育部 张同学',
-    }),
-    pages,
-  }
-}
-
-function buildVote(): TemplateBuild {
-  const deadline = dateOffset(6, 20, 0)
-
-  const home = makePage('首页', 'home', [
-    block('nav', { title: '摄影大赛 · 人气票选', right: '', showBack: false }),
-    block('banner', {
-      title: '2026 校园摄影大赛',
-      subtitle: '人气作品投票 · 每人 1 票',
-      image: placeholder('clay'),
-      height: 230,
-    }),
-    block('text', {
-      text: `从 126 份投稿里选出了 8 组入围作品。投出你心里的第一张。\n投票截止到 ${deadline.label}。`,
-    }),
-    block('infoCard', {
-      title: '投票说明',
-      items: [
-        { id: uid('it'), icon: 'time', label: '截止', value: deadline.label },
-        { id: uid('it'), icon: 'org', label: '主办', value: '光影摄影社' },
-        { id: uid('it'), icon: 'people', label: '参与', value: '全校师生' },
-      ],
-    }),
-    block('button', {
-      text: '去投票',
-      variant: 'primary',
-      full: true,
-      action: { type: 'page', pageId: '', url: '', targetRole: 'form' },
-    }),
-  ])
-
-  const vote = makePage('投票', 'form', [
-    block('nav', { title: '选择作品', right: '', showBack: true }),
-    block('heading', { text: '只投一票，投完不能改', size: 'md' }),
-    block('radio', {
-      question: '你最喜欢哪一组？',
-      options: ['01 · 图书馆的午后', '02 · 雨后的操场', '03 · 食堂窗口', '04 · 深夜自习室', '05 · 樱花道'],
-      required: true,
-      hint: '作品详情见展板',
-    }),
-    block('form', {
-      title: '投票人信息',
-      buttonText: '提交投票',
-      successHint: '每人限投一次，重复提交以第一次为准',
-      fields: [
-        {
-          id: uid('f'),
-          label: '学号',
-          type: 'text',
-          required: true,
-          placeholder: '用于去重',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: '姓名',
-          type: 'text',
-          required: true,
-          placeholder: '可选填',
-          options: [],
-        },
-      ],
-    }),
-  ])
-
-  const result = makePage('投票成功', 'success', [
-    block('nav', { title: '投票成功', right: '', showBack: false }),
-    block('heading', { text: '投出去了', sub: '结果会在截止后 3 天内公布', size: 'xl' }),
-    block('text', {
-      text: '结果会贴在社团公告栏，也会发到公众号。颁奖礼在结果公布后一周。',
-    }),
-    block('qrcode', { url: '', label: '扫码看实时排名', size: 132 }),
-  ])
-
-  const pages = [home, vote, result]
-  linkPages(pages)
-  return {
-    title: '2026 校园摄影大赛 · 人气票选',
-    theme: themeOf('rose', { radius: 20, buttonStyle: 'gradient' }),
-    meta: meta({
-      org: '光影摄影社',
-      startAt: deadline.withYear,
-      place: '线上投票',
-      deadline: deadline.iso,
-      capacity: 0,
-      contact: '公众号「光影摄影社」',
-    }),
-    pages,
-  }
-}
-
-function buildCheckin(): TemplateBuild {
-  const start = dateOffset(4, 6, 30)
-  const deadline = dateOffset(3, 22, 0)
-
-  const home = makePage('首页', 'home', [
-    block('nav', { title: '14 天早起挑战', right: '', showBack: false }),
-    block('banner', {
-      title: '早起 14 天，把早晨还给自己',
-      subtitle: '每天 6:30 打卡 · 连续 14 天有奖',
-      image: placeholder('dawn'),
-      height: 236,
-    }),
-    block('countdown', {
-      target: start.iso,
-      label: '挑战开始还有',
-      doneText: '挑战已开始',
-    }),
-    block('text', {
-      text: '打卡方式：每天早上拍一张天亮的照片，配一句话。\n连续 14 天完成的同学，发放定制马克杯。',
-    }),
-    block('button', {
-      text: '我要参加',
-      variant: 'primary',
-      full: true,
-      action: { type: 'page', pageId: '', url: '', targetRole: 'form' },
-    }),
-  ])
-
-  const checkin = makePage('每日打卡', 'form', [
-    block('nav', { title: '今日打卡', right: '第 1 天', showBack: true }),
-    block('radio', {
-      question: '今天几点起的？',
-      options: ['6:00 之前', '6:00 - 6:30', '6:30 - 7:00', '7:00 之后'],
-      required: true,
-      hint: '诚实一点，我们不查岗',
-    }),
-    block('form', {
-      title: '打卡内容',
-      buttonText: '提交打卡',
-      successHint: '每天只能打卡一次',
-      fields: [
-        {
-          id: uid('f'),
-          label: '昵称',
-          type: 'text',
-          required: true,
-          placeholder: '排行榜上显示的名字',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: '今天的一句话',
-          type: 'textarea',
-          required: true,
-          placeholder: '例如：五点半的天是灰蓝色的',
-          options: [],
-        },
-      ],
-    }),
-  ])
-
-  const success = makePage('打卡成功', 'success', [
-    block('nav', { title: '打卡成功', right: '', showBack: false }),
-    block('heading', { text: '第 1 天，完成', sub: '连续 1 / 14 天', size: 'xl' }),
-    block('text', { text: '明天早上 6:30 见。\n断签了可以重来，但奖品就没了。' }),
-    block('qrcode', { url: '', label: '扫码看排行榜', size: 132 }),
-  ])
-
-  const pages = [home, checkin, success]
-  linkPages(pages)
-  return {
-    title: '14 天早起打卡挑战',
-    theme: themeOf('forest', { radius: 18 }),
-    meta: meta({
-      org: '自律互助小组',
-      startAt: start.withYear,
-      place: '线上打卡',
-      deadline: deadline.iso,
-      capacity: 0,
-      contact: '群公告',
-    }),
-    pages,
-  }
-}
-
-function buildClubRecruit(): TemplateBuild {
-  const talk = dateOffset(3, 19, 0)
-  const deadline = dateOffset(2, 22, 0)
-
-  const home = makePage('首页', 'home', [
-    block('nav', { title: '招新啦', right: '2026 秋', showBack: false }),
-    block('banner', {
-      title: '加入我们，一起搞点事情',
-      subtitle: '校学生会 · 2026 秋季招新',
-      image: placeholder('dusk'),
-      height: 244,
-    }),
-    block('text', {
-      text: '我们不缺打杂的，缺能拿主意的人。\n四个部门同时开招，选一个你喜欢的。',
-    }),
-    block('infoCard', {
-      title: '招新安排',
-      items: [
-        { id: uid('it'), icon: 'time', label: '宣讲会', value: talk.label },
-        { id: uid('it'), icon: 'place', label: '地点', value: '图书馆报告厅' },
-        { id: uid('it'), icon: 'contact', label: '咨询', value: '扫码进群' },
-      ],
-    }),
-    block('button', {
-      text: '报名加入',
-      variant: 'primary',
-      full: true,
-      action: { type: 'page', pageId: '', url: '', targetRole: 'form' },
-    }),
-  ])
-
-  const dept = makePage('部门介绍', 'content', [
-    block('nav', { title: '四个部门', right: '', showBack: true }),
-    block('heading', { text: '你想做哪一块', size: 'lg' }),
-    block('text', {
-      text: '活动部：策划落地，最能练手。\n宣传部：写文案、做图、运营公众号。\n技术部：做小程序、搭网站。\n外联部：找赞助，和商家谈。',
-    }),
-    block('image', {
-      url: placeholder('ocean'),
-      caption: '去年的迎新之夜',
-      ratio: '16:9',
-    }),
-    block('divider', { label: '' }),
-    block('text', { text: '每个部门都接受零基础，我们有老人带。' }),
-  ])
-
-  const form = makePage('报名表单', 'form', [
-    block('nav', { title: '报名', right: '', showBack: true }),
-    block('radio', {
-      question: '第一志愿',
-      options: ['活动部', '宣传部', '技术部', '外联部'],
-      required: true,
-      hint: '面试时会聊为什么选它',
-    }),
-    block('form', {
-      title: '基本信息',
-      buttonText: '提交报名',
-      successHint: '我们会在 3 天内短信通知',
-      fields: [
-        {
-          id: uid('f'),
-          label: '姓名',
-          type: 'text',
-          required: true,
-          placeholder: '请输入姓名',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: '班级',
-          type: 'text',
-          required: true,
-          placeholder: '如 软件2504',
-          options: [],
-        },
-        {
-          id: uid('f'),
-          label: '手机号',
-          type: 'tel',
-          required: true,
-          placeholder: '11 位手机号',
-          options: [],
-        },
-      ],
-    }),
-  ])
-
-  const success = makePage('报名成功', 'success', [
-    block('nav', { title: '报名成功', right: '', showBack: false }),
-    block('heading', { text: '报名收到', sub: '面试通知会发到你的手机', size: 'xl' }),
-    block('text', { text: '记得在面试前想清楚：你想在这待多久，想带走什么。' }),
-    block('qrcode', { url: '', label: '扫码进招新群', size: 132 }),
-  ])
-
-  const pages = [home, dept, form, success]
-  linkPages(pages)
-  return {
-    title: '校学生会 2026 秋季招新',
-    theme: themeOf('indigo', { radius: 16 }),
-    meta: meta({
-      org: '校学生会',
-      startAt: talk.withYear,
-      place: '图书馆报告厅',
-      deadline: deadline.iso,
-      capacity: 80,
-      contact: '招新群',
-    }),
-    pages,
-  }
-}
-
-/* ------------------------------------------------------------------------- */
-/* 心晴场景模板                                                                */
-/* ------------------------------------------------------------------------- */
-
+// 已有支持类模板保留原 ID，供历史项目继续引用。
 function buildWellbeingRecruit(): TemplateBuild {
   const talk = dateOffset(4, 19, 0)
   const deadline = dateOffset(3, 22, 0)
@@ -812,7 +441,7 @@ function buildWellbeingEvent(): TemplateBuild {
   const form = makePage('匿名报名', 'form', [
     block('nav', { title: '匿名报名', right: '', showBack: true }),
     block('form', {
-      title: '参与人数',
+      title: '参与信息',
       buttonText: '提交报名',
       successHint: '凭提交成功页面入场即可',
       fields: [
@@ -836,7 +465,7 @@ function buildWellbeingEvent(): TemplateBuild {
   ])
   const success = makePage('报名成功', 'success', [
     block('nav', { title: '报名成功', right: '', showBack: false }),
-    block('heading', { text: '周五，慢一点来', sub: '不需要准备什么，也不需要表现得很积极', size: 'xl' }),
+    block('heading', { text: '当天，慢一点来', sub: '不需要准备什么，也不需要表现得很积极', size: 'xl' }),
     block('text', { text: `${event.labelWithWeek}\n心理健康中心前广场\n\n现场设有安静休息区，可以随时离场。` }),
   ])
   const pages = [home, detail, form, success]
@@ -944,7 +573,7 @@ function buildWellbeingCheckin(): TemplateBuild {
     block('form', {
       title: '留一句话给自己',
       buttonText: '完成今日练习',
-      successHint: '内容仅自己可见',
+      successHint: '提交内容供活动组织者查看，请勿填写隐私信息',
       fields: [
         { id: uid('f'), label: '昵称', type: 'text', required: false, placeholder: '可不填写', options: [] },
         {
@@ -974,8 +603,10 @@ function buildWellbeingCheckin(): TemplateBuild {
 }
 
 export const TEMPLATES: TemplateDef[] = [
+  ...campusScenes.map(campusTemplate),
   {
     id: 'recruit',
+    domain: 'support',
     name: '心理社团招新',
     scene: '心理社团 / 成员招募',
     tagline: '社团介绍 + 参与方向 + 报名表',
@@ -985,6 +616,7 @@ export const TEMPLATES: TemplateDef[] = [
   },
   {
     id: 'signup',
+    domain: 'support',
     name: '心晴活动',
     scene: '游园会 / 团辅 / 分享会',
     tagline: '活动说明 + 安心提示 + 匿名报名',
@@ -994,6 +626,7 @@ export const TEMPLATES: TemplateDef[] = [
   },
   {
     id: 'vote',
+    domain: 'support',
     name: '心理知识问答',
     scene: '科普 / 知识互动',
     tagline: '知识问答 + 科普反馈',
@@ -1003,6 +636,7 @@ export const TEMPLATES: TemplateDef[] = [
   },
   {
     id: 'checkin',
+    domain: 'support',
     name: '自我关怀打卡',
     scene: '日常练习 / 轻量陪伴',
     tagline: '每日练习 + 无压力记录',
@@ -1029,13 +663,13 @@ export function newDocFromBuild(build: TemplateBuild, existing?: Doc): Doc {
     meta: build.meta,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
-    published: null,
+    published: existing?.published ?? null,
   }
 }
 
 /** 首次打开时的演示文档：直接能看到成品的四页活动站 */
 export function createDemoDoc(): Doc {
-  return newDocFromBuild(buildWellbeingRecruit())
+  return createDocFromTemplate('club')
 }
 
 export function createBlankDoc(): Doc {

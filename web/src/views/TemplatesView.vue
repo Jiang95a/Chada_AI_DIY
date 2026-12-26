@@ -14,23 +14,10 @@ import coverCareerTalk from '@/assets/photos/career-talk.jpg'
 import coverCareerInterview from '@/assets/photos/career-interview.jpg'
 import coverCareerResume from '@/assets/photos/career-resume.jpg'
 import coverCareerTest from '@/assets/photos/career-test.jpg'
-import {
-  loadTemplateCatalog,
-  removeCustomTemplate,
-  type TemplateCatalogItem,
-  type TemplateKind,
-} from '@/services/templates'
+import { loadCreationCatalog, removeCustomTemplate, type TemplateCatalogItem } from '@/services/templates'
 
-/**
- * 模板灵感页。
- *
- * 之前左侧栏的「模板灵感」指向 /projects/new#templates —— 那只是创建页里的一个
- * 锚点分区，同一个页面内点它，vue-router 不会滚动，表现就是"点了没反应"。
- * 现在给它一条真路由，模板能预览、能一键建成项目。
- *
- * 模板优先读取后端 GET /templates；后端不可用时由 services/templates.ts
- * 自动回退到 data/templates.ts，保证离线演示仍可用。
- */
+import { DOMAINS, templateDomain } from '@/services/creationScenes'
+import type { CreationDomain } from '@/data/templates'
 
 const router = useRouter()
 const toast = useToast()
@@ -39,13 +26,15 @@ const projectStore = useProjectStore()
 const creatingId = ref('')
 const deletingTemplate = ref<TemplateCard | null>(null)
 const catalog = ref<TemplateCatalogItem[]>([])
-const activeKind = ref<'wellbeing' | 'career'>('wellbeing')
+const activeKind = ref<CreationDomain | 'featured' | 'all' | 'custom'>('featured')
 const aiPrompt = ref('')
-const aiExamples = [
-  '心理协会秋季招新，包含社团介绍、活动方向和报名表',
-  '考试周心晴游园会，包含活动介绍、时间地点和报名',
-  '21 天自我关怀打卡，每天完成一个轻量练习',
-]
+const filters = [
+  { id: 'featured', label: '精选' },
+  ...DOMAINS,
+  { id: 'all', label: '全部' },
+  { id: 'custom', label: '我的模板' },
+] as const
+const loading = ref(true)
 
 interface TemplateCard {
   id: string
@@ -54,7 +43,7 @@ interface TemplateCard {
   tagline: string
   icon: string
   source: TemplateCatalogItem['source']
-  kind: TemplateKind
+  domain: CreationDomain
   title: string
   pageCount: number
   blockCount: number
@@ -64,7 +53,10 @@ interface TemplateCard {
 
 function coverForTemplate(template: TemplateCatalogItem): string {
   const name = template.name
-  if (template.kind === 'career') {
+  const domain = templateDomain(template)
+  if (domain === 'creative') return coverQuiet
+  if (domain === 'club') return coverClub
+  if (domain === 'career') {
     if (name.includes('面试')) return coverCareerInterview
     if (name.includes('简历')) return coverCareerResume
     if (name.includes('兴趣') || name.includes('自测') || name.includes('测评')) return coverCareerTest
@@ -86,7 +78,7 @@ const cards = computed<TemplateCard[]>(() =>
       tagline: template.tagline,
       icon: template.icon,
       source: template.source,
-      kind: template.kind,
+      domain: templateDomain(template),
       title: build.title,
       pageCount: build.pages.length,
       blockCount: build.pages.reduce((total, page) => total + page.blocks.length, 0),
@@ -97,14 +89,19 @@ const cards = computed<TemplateCard[]>(() =>
 )
 
 const customCount = computed(() => cards.value.filter((card) => card.source === 'custom').length)
-const visibleCards = computed(() =>
-  cards.value.filter((card) => card.kind === activeKind.value)
-)
+const visibleCards = computed(() => {
+  if (activeKind.value === 'all') return cards.value
+  if (activeKind.value === 'custom') return cards.value.filter((card) => card.source === 'custom')
+  if (activeKind.value === 'featured')
+    return DOMAINS.flatMap((domain) =>
+      cards.value.filter((card) => card.source !== 'custom' && card.domain === domain.id).slice(0, 1)
+    )
+  return cards.value.filter((card) => card.domain === activeKind.value)
+})
 
 async function loadTemplates(): Promise<void> {
-  // 模板库只展示心理活动和生涯场景；通用活动模板留在页面工坊，避免把摄影、比赛等混进心晴模板。
-  const all = await loadTemplateCatalog()
-  catalog.value = all.filter((template) => template.kind === 'wellbeing' || template.kind === 'career')
+  catalog.value = await loadCreationCatalog()
+  loading.value = false
 }
 
 onMounted(loadTemplates)
@@ -117,6 +114,7 @@ async function useTemplate(card: TemplateCard): Promise<void> {
       title: card.title || card.name,
       type: card.name,
       templateId: card.id,
+      document: catalog.value.find((item) => item.id === card.id)?.build(),
     })
     toast.pushToast(`已按「${card.name}」建好项目，正在打开编辑器`, 'success')
     await router.push(`/editor/${project.id}`)
@@ -137,10 +135,15 @@ function askAi(prompt = aiPrompt.value): void {
 
 async function confirmDeleteTemplate(): Promise<void> {
   if (!deletingTemplate.value) return
-  removeCustomTemplate(deletingTemplate.value.id)
+  try {
+    removeCustomTemplate(deletingTemplate.value.id)
+  } catch {
+    toast.pushToast('无法删除模板，请检查浏览器存储权限', 'error')
+    return
+  }
   deletingTemplate.value = null
   await loadTemplates()
-  toast.pushToast('心晴模板已删除', 'success')
+  toast.pushToast('活动模板已删除', 'success')
 }
 </script>
 
@@ -150,7 +153,7 @@ async function confirmDeleteTemplate(): Promise<void> {
       <header class="templates-head">
         <div>
           <h1>模板库</h1>
-          <p class="templates-sub">从心理活动和生涯场景开始，进入页面工坊替换文案、图片和组件。</p>
+          <p class="templates-sub">为招新、展映、生涯和支持活动挑选一套页面，再填入自己的内容。</p>
         </div>
         <button class="app-button app-button--primary" type="button" @click="askAi()">
           <Icon name="wand" :size="16" />让 AI 帮我做页面
@@ -159,81 +162,82 @@ async function confirmDeleteTemplate(): Promise<void> {
 
       <section class="templates-ai-builder">
         <div class="templates-ai-builder__copy">
-          <span class="templates-ai-badge"><Icon name="spark" :size="15" />AI WELLBEING BUILDER</span>
-          <h2>描述一场心晴活动，生成完整页面</h2>
+          <span class="templates-ai-badge"><Icon name="spark" :size="15" />CAMPUS / AI</span>
+          <h2>写下想法，准备活动草稿</h2>
           <p>说清活动对象、参与方式和需要收集的信息，AI 会排好页面结构并创建活动草稿。</p>
           <textarea
             v-model="aiPrompt"
             rows="4"
             maxlength="300"
-            placeholder="例如：做一个考试周解压游园会页面，需要活动介绍、摊位信息、匿名报名和保密说明"
+            placeholder="例如：校园短片展映，需要放映安排、观众预约与映后交流"
             @keydown.ctrl.enter.prevent="askAi()"
             @keydown.meta.enter.prevent="askAi()"
           />
           <div class="templates-ai-examples">
-            <button v-for="example in aiExamples" :key="example" type="button" @click="aiPrompt = example">
-              {{ example }}
+            <button v-for="example in DOMAINS" :key="example.id" type="button" @click="aiPrompt = example.prompt">
+              {{ example.title }}
             </button>
           </div>
           <button class="templates-ai-submit" type="button" @click="askAi()">
             <Icon name="wand" :size="18" />
-            <span><strong>生成我的心晴活动页</strong><small>Ctrl / ⌘ + Enter</small></span>
+            <span><strong>带着需求去 AI 创作</strong><small>Ctrl / ⌘ + Enter</small></span>
             <Icon name="arrow-right" :size="19" />
           </button>
         </div>
         <div class="templates-ai-builder__preview">
-          <span>AI 会为心理活动准备</span>
+          <span>草稿结构示例 / 放映夜</span>
           <div class="ai-preview-page">
             <i />
-            <strong>温柔的活动主张</strong>
-            <p>活动介绍 · 参与方式 · 安心说明</p>
+            <strong>校园短片放映夜</strong>
+            <p>影片介绍 · 时间安排 · 映后交流</p>
             <div><span /><span /><span /></div>
           </div>
           <div class="ai-preview-page ai-preview-page--small">
             <i />
             <strong>参与表单与确认页</strong>
-            <p>最小信息 · 匿名选项 · 保密提示</p>
+            <p>选择场次 · 预约观影</p>
           </div>
           <ul>
-            <li><Icon name="check" :size="12" />匹配心理活动组件</li>
+            <li><Icon name="check" :size="12" />匹配活动组件</li>
             <li><Icon name="check" :size="12" />生成后仍可自由调整</li>
-            <li><Icon name="check" :size="12" />隐私提示与表单一起生成</li>
+            <li><Icon name="check" :size="12" />断网可使用本地模板</li>
           </ul>
         </div>
       </section>
 
       <div class="templates-list-heading">
         <div>
-          <h2>从心晴场景开始</h2>
-          <p>心理社团、团辅活动、知识问答和自我关怀都有成熟结构；生涯场景可单独切换。</p>
+          <h2>挑选模板</h2>
+          <p>精选展示每个领域的一张模板，切换分类查看更多。</p>
         </div>
         <span
-          >{{ cards.length }} 个模板<template v-if="customCount"> · 我的心晴 {{ customCount }}</template></span
+          >{{ cards.length }} 个模板<template v-if="customCount"> · 我的 {{ customCount }}</template></span
         >
       </div>
 
-      <div class="templates-kinds">
-        <button type="button" :class="{ 'is-active': activeKind === 'wellbeing' }" @click="activeKind = 'wellbeing'">
-          心理活动
-        </button>
-        <button type="button" :class="{ 'is-active': activeKind === 'career' }" @click="activeKind = 'career'">
-          生涯场景
+      <div class="templates-kinds" role="group" aria-label="模板分类">
+        <button
+          v-for="filter in filters"
+          :key="filter.id"
+          type="button"
+          :aria-pressed="activeKind === filter.id"
+          :class="{ 'is-active': activeKind === filter.id }"
+          @click="activeKind = filter.id"
+        >
+          {{ filter.label }}
         </button>
       </div>
-
-      <p v-if="!visibleCards.length" class="templates-empty">这个分类暂时没有模板。心理活动模板仍可使用。</p>
+      <p v-if="loading" class="templates-empty" role="status">正在加载模板…</p>
+      <p v-else-if="!visibleCards.length" class="templates-empty">还没有模板。可以在页面工坊保存自己的模板。</p>
 
       <section v-else class="templates-grid">
         <article v-for="card in visibleCards" :key="card.id" class="template-card">
-          <div
-            class="template-card__art"
-            :class="`template-card__art--${card.id}`"
-          >
+          <div class="template-card__art" :class="`template-card__art--${card.id}`">
             <img class="template-card__image" :src="card.coverImage" alt="" loading="lazy" decoding="async" />
             <span class="template-card__shade" aria-hidden="true" />
             <span class="template-card__scene">{{ card.scene }}</span>
-            <span v-if="card.source === 'custom'" class="template-card__custom">我的心晴模板</span>
-            <span v-else-if="card.kind === 'career'" class="template-card__kind">生涯</span>
+            <span v-if="card.source === 'custom'" class="template-card__custom">我的模板</span>
+            <span v-else-if="card.domain === 'career'" class="template-card__kind">生涯</span>
             <Icon :name="card.icon || 'grid'" :size="22" />
             <strong>{{ card.name }}</strong>
           </div>
@@ -261,7 +265,7 @@ async function confirmDeleteTemplate(): Promise<void> {
               <button
                 class="app-button app-button--primary"
                 type="button"
-                :disabled="creatingId === card.id"
+                :disabled="Boolean(creatingId)"
                 @click="useTemplate(card)"
               >
                 <Icon name="check" :size="15" />
@@ -275,7 +279,7 @@ async function confirmDeleteTemplate(): Promise<void> {
 
     <BaseModal
       :open="Boolean(deletingTemplate)"
-      title="删除心晴模板"
+      title="删除活动模板"
       subtitle="只删除模板副本，不会影响已经创建的活动项目。"
       :width="430"
       @close="deletingTemplate = null"
@@ -333,7 +337,7 @@ async function confirmDeleteTemplate(): Promise<void> {
 
 .templates-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 222px), 1fr));
   gap: 16px;
 }
 
@@ -346,7 +350,8 @@ async function confirmDeleteTemplate(): Promise<void> {
 .templates-kinds {
   display: flex;
   gap: 5px;
-  width: max-content;
+  width: fit-content;
+  flex-wrap: wrap;
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: var(--radius-button);
@@ -360,13 +365,13 @@ async function confirmDeleteTemplate(): Promise<void> {
   border-radius: 9px;
   color: var(--ink-500);
   background: transparent;
-  font-size: 9px;
+  font-size: 12px;
   cursor: pointer;
 }
 
 .templates-kinds button.is-active {
-  color: var(--brand-700);
-  background: var(--brand-100);
+  color: #fff7e8;
+  background: #172c48;
 }
 
 .template-card {
@@ -434,7 +439,7 @@ async function confirmDeleteTemplate(): Promise<void> {
 }
 
 .template-card__art--checkin {
-  background: #24483a;
+  background: #172c48;
 }
 
 .template-card__art:not([class*='--recruit']):not([class*='--signup']):not([class*='--vote']):not(
@@ -470,7 +475,7 @@ async function confirmDeleteTemplate(): Promise<void> {
   border-radius: 999px;
   color: var(--brand-900);
   background: rgb(255 255 255 / 42%);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 700;
   backdrop-filter: blur(7px);
   z-index: 2;
@@ -487,7 +492,7 @@ async function confirmDeleteTemplate(): Promise<void> {
   border-radius: 999px;
   color: var(--brand-900);
   background: rgb(255 255 255 / 42%);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 700;
   backdrop-filter: blur(7px);
   z-index: 2;
@@ -609,8 +614,9 @@ async function confirmDeleteTemplate(): Promise<void> {
   padding: 30px;
   border-radius: 0;
   color: #fff;
-  background: #24483a;
-  grid-template-columns: minmax(0, 1.25fr) minmax(340px, 0.75fr);
+  background: #172c48;
+  border-top: 4px solid #ec8069;
+  grid-template-columns: minmax(0, 1.25fr) minmax(260px, 0.75fr);
 }
 
 .templates-ai-builder::after {
@@ -637,9 +643,9 @@ async function confirmDeleteTemplate(): Promise<void> {
   padding: 6px 9px;
   border: 1px solid rgb(255 255 255 / 16%);
   border-radius: 999px;
-  color: #d1e8d7;
+  color: #ffab92;
   background: rgb(255 255 255 / 8%);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.08em;
 }
@@ -675,12 +681,12 @@ async function confirmDeleteTemplate(): Promise<void> {
 }
 
 .templates-ai-builder textarea::placeholder {
-  color: rgb(255 255 255 / 38%);
+  color: rgb(255 255 255 / 68%);
 }
 
 .templates-ai-builder textarea:focus {
-  border-color: rgb(151 239 217 / 65%);
-  box-shadow: 0 0 0 3px rgb(88 215 188 / 10%);
+  border-color: #ffab92;
+  box-shadow: 0 0 0 3px #ffab9222;
 }
 
 .templates-ai-examples {
@@ -696,7 +702,7 @@ async function confirmDeleteTemplate(): Promise<void> {
   border-radius: 999px;
   color: rgb(255 255 255 / 65%);
   background: rgb(255 255 255 / 6%);
-  font-size: 8px;
+  font-size: 11px;
   cursor: pointer;
 }
 
@@ -716,7 +722,7 @@ async function confirmDeleteTemplate(): Promise<void> {
   border: 0;
   border-radius: 9px;
   color: #102239;
-  background: #e7eadb;
+  background: #fff0da;
   text-align: left;
   cursor: pointer;
 }
@@ -738,7 +744,7 @@ async function confirmDeleteTemplate(): Promise<void> {
 
 .templates-ai-submit small {
   color: rgb(16 34 57 / 56%);
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .templates-ai-builder__preview {
@@ -750,7 +756,7 @@ async function confirmDeleteTemplate(): Promise<void> {
 .templates-ai-builder__preview > span {
   margin-bottom: 11px;
   color: rgb(255 255 255 / 52%);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -768,7 +774,7 @@ async function confirmDeleteTemplate(): Promise<void> {
   height: 58px;
   margin-bottom: 10px;
   border-radius: 10px;
-  background: #668b78;
+  background: linear-gradient(120deg, #eb8068, #773d46);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%);
 }
 
@@ -779,7 +785,7 @@ async function confirmDeleteTemplate(): Promise<void> {
 .ai-preview-page p {
   margin: 4px 0 10px;
   color: rgb(255 255 255 / 52%);
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .ai-preview-page > div {
@@ -810,7 +816,7 @@ async function confirmDeleteTemplate(): Promise<void> {
   margin: 14px 0 0;
   padding: 0;
   color: rgb(255 255 255 / 66%);
-  font-size: 8px;
+  font-size: 11px;
   list-style: none;
 }
 
@@ -821,6 +827,7 @@ async function confirmDeleteTemplate(): Promise<void> {
 }
 
 .templates-list-heading {
+  flex-wrap: wrap;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -843,7 +850,7 @@ async function confirmDeleteTemplate(): Promise<void> {
   border-radius: 999px;
   color: var(--primary);
   background: var(--primary-soft);
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 750;
 }
 

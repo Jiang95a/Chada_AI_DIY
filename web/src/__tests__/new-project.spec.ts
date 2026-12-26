@@ -25,12 +25,14 @@ describe('新建活动', () => {
     const wrapper = mount(App, { global: { plugins: [pinia, router] } })
 
     await flushPromises()
-    await wrapper.find('select').setValue('心理科普')
+    await wrapper.get('select').setValue('support')
+    await wrapper.get('input[name="template"][value="vote"]').setValue(true)
     await wrapper.find('.create-form-actions .app-button--primary').trigger('click')
     await flushPromises()
 
     const projectStore = useProjectStore(pinia)
-    expect(projectStore.projects[0]?.type).toBe('心理科普')
+    expect(projectStore.projects[0]?.type).toBe('心理知识问答')
+    expect(projectStore.projects[0]?.status).toBe('draft')
 
     wrapper.unmount()
   })

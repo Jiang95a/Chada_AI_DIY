@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { Doc } from '@/types/editor'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import Icon from '@/components/ui/Icon.vue'
-import { metaOf } from '@/data/blockCatalog'
+import { createBlock, metaOf } from '@/data/blockCatalog'
 import { buildQuickDoc, newDocFromBuild } from '@/data/templates'
-import { buildPlanPrompt, localDoc, normalizePlan, parsePlanFromText, planToDoc } from '@/services/planner'
+import {
+  personalizeDoc,
+  buildPlanPrompt,
+  localDoc,
+  normalizePlan,
+  parsePlanFromText,
+  planToDoc,
+} from '@/services/planner'
 import {
   AgentError,
   askAgent,
@@ -21,21 +28,20 @@ import {
 import { useEditorStore } from '@/stores/editor'
 import { useToast } from '@/composables/useToast'
 import { uploadAsset } from '@/services/assets'
-import {
-  loadTemplateCatalog,
-  loadTemplateDocument,
-  type TemplateCatalogItem,
-  type TemplateKind,
-} from '@/services/templates'
+import { loadCreationCatalog, type TemplateCatalogItem } from '@/services/templates'
+
+import { DOMAINS, templateDomain } from '@/services/creationScenes'
+import type { CreationDomain } from '@/data/templates'
+import { hasCareWords } from '@/services/traceParser'
 
 type Tab = 'ai' | 'template' | 'poster'
 
 const props = withDefaults(
   defineProps<{ open: boolean; initialTab?: Tab; projectId?: string; baseRevision?: number }>(),
   {
-  initialTab: 'ai',
-  projectId: '',
-  baseRevision: 0,
+    initialTab: 'ai',
+    projectId: '',
+    baseRevision: 0,
   }
 )
 const emit = defineEmits<{
@@ -52,11 +58,11 @@ const generating = ref(false)
 const step = ref('')
 const errorText = ref('')
 const templates = ref<TemplateCatalogItem[]>([])
-const activeTemplateKind = ref<TemplateKind | 'all'>('all')
+const activeTemplateKind = ref<CreationDomain | 'all'>('all')
 const visibleTemplates = computed(() =>
   activeTemplateKind.value === 'all'
     ? templates.value
-    : templates.value.filter((template) => template.kind === activeTemplateKind.value)
+    : templates.value.filter((template) => templateDomain(template) === activeTemplateKind.value)
 )
 const result = ref<{
   doc: Doc
@@ -69,28 +75,8 @@ const result = ref<{
   operationCount?: number
 } | null>(null)
 
-const EXAMPLES = [
-  '心理协会秋季招新，需要社团介绍、活动方向和报名表',
-  '考试周心晴游园会，设置五个解压互动摊位，可匿名报名',
-  '心理健康知识问答，完成后给出科普反馈，不做心理诊断',
-  '21天自我关怀打卡，每天完成一个轻量练习',
-]
-
-watch(
-  () => props.open,
-  (open) => {
-    if (open) {
-      tab.value = props.initialTab
-      result.value = null
-      errorText.value = ''
-      generating.value = false
-    }
-  }
-)
-
-onMounted(async () => {
-  templates.value = await loadTemplateCatalog()
-})
+const sourcePrompt = ref('')
+const stale = computed(() => sourcePrompt.value !== prompt.value.trim())
 
 /* ------------------------------- 海报解析（多模态） ------------------------------- */
 
@@ -115,8 +101,28 @@ const posterForm = ref({
   contact: '',
 })
 
-const posterPromptPlaceholder =
-  '例如：考试周心晴游园会，傍晚的校园草坪、暖米色背景、低饱和绿色植物和手写感标题，留出活动信息区域'
+watch(
+  () => props.open,
+  (open) => {
+    if (open) {
+      tab.value = props.initialTab
+      result.value = null
+      errorText.value = ''
+      posterForm.value = { ...store.doc.meta, title: store.doc.title }
+      posterFile.value = ''
+      posterName.value = ''
+      posterNotes.value = []
+      posterEvidence.value = []
+      posterMeta.value = ''
+      void loadCreationCatalog().then((items) => {
+        templates.value = items
+      })
+    }
+  },
+  { immediate: true }
+)
+
+const posterPromptPlaceholder = '例如：校园短片展映，深蓝夜空、米色纸张和珊瑚色标题，留出活动信息区域'
 
 const EVIDENCE_LABEL: Record<string, string> = {
   title: '活动名称',
@@ -160,15 +166,13 @@ async function compressPoster(file: File): Promise<string> {
  * 2. 认不出的、把握不大的，一条条列在表单上方，不假装全都认得。
  * 3. 视觉能力没开（503）就静默转手动，别弹一个看不懂的错误吓用户。
  */
-async function recognizePoster(): Promise<void> {
-  if (!posterFile.value || posterParsing.value) return
-  posterParsing.value = true
+async function recognizePoster(dataUrl: string): Promise<void> {
   posterNotes.value = []
   posterMeta.value = ''
   posterEvidence.value = []
 
   try {
-    const result = await extractPoster(posterFile.value)
+    const result = await extractPoster(dataUrl)
     const info = result.info
 
     let filled = 0
@@ -208,8 +212,6 @@ async function recognizePoster(): Promise<void> {
     } else {
       toast.pushToast(error instanceof Error ? error.message : '读图失败，先手动填吧', 'warn')
     }
-  } finally {
-    posterParsing.value = false
   }
 }
 
@@ -217,7 +219,7 @@ async function onPosterPick(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   input.value = ''
-  if (!file) return
+  if (!file || posterParsing.value || posterGenerating.value) return
   if (!file.type.startsWith('image/')) {
     toast.pushToast('只能上传图片', 'warn')
     return
@@ -226,6 +228,7 @@ async function onPosterPick(event: Event): Promise<void> {
     toast.pushToast('图片不要超过 5MB', 'warn')
     return
   }
+  posterParsing.value = true
   try {
     const compressed = await compressPoster(file)
     if (props.projectId) {
@@ -239,14 +242,13 @@ async function onPosterPick(event: Event): Promise<void> {
     } else {
       posterFile.value = compressed
     }
+    posterName.value = file.name
+    if (!posterVisionOff.value) await recognizePoster(compressed)
   } catch {
     toast.pushToast('图片处理失败，请换一张图片', 'error')
-    return
+  } finally {
+    posterParsing.value = false
   }
-  posterName.value = file.name
-  posterForm.value.title = store.doc.title
-  posterForm.value.org = store.doc.meta.org
-  void recognizePoster()
 }
 
 async function generatePoster(): Promise<void> {
@@ -278,14 +280,20 @@ async function generatePoster(): Promise<void> {
 const generatedPages = computed(() => result.value?.doc.pages ?? [])
 
 async function generate(): Promise<void> {
+  if (generating.value) return
+  result.value = null
   const text = prompt.value.trim()
   if (!text) {
     errorText.value = '请先描述活动需求，比如「摄影社招新，10月26日晚7点面试」'
     return
   }
+  if (hasCareWords(text)) {
+    errorText.value = '已暂停生成。如果你或身边的人正面临危险，请立即联系当地急救服务或身边可信任的人。'
+    return
+  }
+  sourcePrompt.value = text
   generating.value = true
   errorText.value = ''
-  result.value = null
 
   try {
     if (props.projectId) {
@@ -320,6 +328,10 @@ async function generate(): Promise<void> {
         const reply = await askAgent(buildPlanPrompt(text), {
           systemExtra: PLAN_SYSTEM_EXTRA,
         })
+        if (reply.flags.includes('crisis_intercepted')) {
+          errorText.value = reply.reply || '已暂停生成，请优先寻求专业支持。'
+          return
+        }
         const json = extractJson(reply.reply)
         const plan = normalizePlan(json) ?? parsePlanFromText(reply.reply)
         if (plan) {
@@ -356,7 +368,7 @@ async function generate(): Promise<void> {
 }
 
 async function applyResult(): Promise<void> {
-  if (!result.value) return
+  if (!result.value || generating.value || stale.value) return
   if (result.value.proposalId) {
     generating.value = true
     step.value = '正在采用 AI 提案…'
@@ -365,10 +377,7 @@ async function applyResult(): Promise<void> {
       if (proposal.status !== 'proposed') {
         throw new Error('这条提案已经应用、失效或被拒绝，请重新生成')
       }
-      const applied = await applyProjectAiProposal(
-        proposal.id,
-        proposal.baseRevision
-      )
+      const applied = await applyProjectAiProposal(proposal.id, proposal.baseRevision)
       emit('applied', applied.document, { persisted: true, revision: applied.revision })
     } catch (error) {
       errorText.value = error instanceof Error ? error.message : '采用提案失败，请刷新后重试'
@@ -383,25 +392,42 @@ async function applyResult(): Promise<void> {
 
 /* ------------------------------- 模板 / 海报 ------------------------------- */
 
-async function applyTemplate(id: string): Promise<void> {
-  emit('applied', await loadTemplateDocument(id))
+function applyTemplate(template: TemplateCatalogItem): void {
+  emit('applied', newDocFromBuild(template.build(), store.doc))
 }
 
 function applyPoster(): void {
-  const build = buildQuickDoc({
-    title: posterForm.value.title || '心理活动',
-    org: posterForm.value.org,
-    startAt: posterForm.value.startAt,
-    place: posterForm.value.place,
-    deadline: posterForm.value.deadline,
-    capacity: Number(posterForm.value.capacity) || 0,
-    contact: posterForm.value.contact,
-  })
+  const { title, ...fields } = posterForm.value
+  const input = {
+    ...fields,
+    title: title.trim() || store.doc.title || '校园活动',
+    capacity: Math.max(0, Math.min(9999, Math.floor(Number(fields.capacity) || 0))),
+  }
+  // 从模板进入海报时只更新首页与元数据，避免把观影、匿名提问等表单重置为实名报名。
+  const hasForm = store.doc.pages.some((page) => page.blocks.some((block) => block.type === 'form'))
+  const build = hasForm ? (JSON.parse(JSON.stringify(store.doc)) as Doc) : buildQuickDoc(input)
   const next = newDocFromBuild(build, store.doc)
-  const homePage = next.pages.find((page) => page.role === 'home') ?? next.pages[0]
-  const banner = homePage?.blocks.find((block) => block.type === 'banner')
-  if (banner && posterFile.value) {
-    banner.props.image = posterFile.value
+  next.meta = { ...fields, capacity: input.capacity }
+  personalizeDoc(next, input.title, input.org)
+  const home = next.pages.find((page) => page.role === 'home') ?? next.pages[0]
+  if (home) {
+    let banner = home.blocks.find((block) => block.type === 'banner')
+    if (!banner && posterFile.value) {
+      banner = createBlock('banner', { title: input.title, subtitle: input.org })
+      home.blocks.splice(home.blocks[0]?.type === 'nav' ? 1 : 0, 0, banner)
+    }
+    if (banner && posterFile.value) banner.props.image = posterFile.value
+    for (const block of home.blocks) {
+      if (block.type !== 'infoCard' || !Array.isArray(block.props.items)) continue
+      for (const item of block.props.items) {
+        if (!item) continue
+        if (item.icon === 'time') item.value = (/截止/.test(item.label) ? input.deadline : input.startAt) || '待补充'
+        if (item.icon === 'place') item.value = input.place || '待补充'
+        if (item.icon === 'org') item.value = input.org || '待补充'
+        if (item.icon === 'people' && /名额|人数/.test(item.label))
+          item.value = input.capacity ? `${input.capacity} 人` : '待补充'
+      }
+    }
   }
   emit('applied', next)
 }
@@ -430,8 +456,8 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
 <template>
   <BaseModal
     :open="open"
-    title="制作心晴活动页面"
-    subtitle="从活动需求、一个心晴模板，或者一张海报开始"
+    title="制作校园活动页面"
+    subtitle="从活动需求、一个活动模板，或者一张海报开始"
     :width="840"
     @close="close"
   >
@@ -441,7 +467,7 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
           <Icon name="spark" :size="14" /> AI 辅助生成
         </button>
         <button type="button" class="ctab" :class="{ 'is-active': tab === 'template' }" @click="tab = 'template'">
-          <Icon name="grid" :size="14" /> 心晴模板
+          <Icon name="grid" :size="14" /> 活动模板
         </button>
         <button type="button" class="ctab" :class="{ 'is-active': tab === 'poster' }" @click="tab = 'poster'">
           <Icon name="image" :size="14" /> 上传活动海报
@@ -454,17 +480,26 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
       <!-- AI -->
       <section v-if="tab === 'ai'" class="ai-tab">
         <label class="field">
-          <span class="field__label">描述心晴活动需求</span>
+          <span class="field__label">描述校园活动需求</span>
           <textarea
             v-model="prompt"
             class="textarea create__prompt"
+            maxlength="1000"
+            :disabled="generating"
             rows="3"
-            placeholder="例如：做一个考试周解压游园会，包含活动介绍、匿名报名和保密说明"
+            placeholder="例如：制作校园短片展映页面，包含片单、观众预约和映后交流"
           />
         </label>
         <div class="create__examples">
-          <button v-for="example in EXAMPLES" :key="example" type="button" class="chip" @click="prompt = example">
-            {{ example }}
+          <button
+            v-for="example in DOMAINS"
+            :key="example.id"
+            type="button"
+            class="chip"
+            :disabled="generating"
+            @click="prompt = example.prompt"
+          >
+            {{ example.title }}
           </button>
         </div>
 
@@ -496,16 +531,11 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
                 'is-risk': result.risk === 'high',
               }"
             >
-              {{
-                result.source === 'proposal'
-                  ? '正式 AI 提案'
-                  : result.source === 'agent'
-                    ? '智能体'
-                    : '本地规则'
-              }}
+              {{ result.source === 'proposal' ? '正式 AI 提案' : result.source === 'agent' ? '智能体' : '本地规则' }}
             </span>
           </header>
 
+          <p v-if="stale" class="create__error">需求已修改，请重新生成后再应用。</p>
           <p class="result__reason">{{ result.reason }}</p>
 
           <ul class="result__pages">
@@ -526,11 +556,11 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
               <span class="hint">主题色</span>
             </div>
             <div class="result__buttons">
-              <button type="button" class="btn btn--sm" @click="result = null">重新生成</button>
+              <button type="button" class="btn btn--sm" :disabled="generating" @click="generate">重新生成</button>
               <button
                 type="button"
                 class="btn btn--sm btn--primary"
-                :disabled="generating"
+                :disabled="generating || stale"
                 @click="applyResult"
               >
                 <Icon name="check" :size="13" />
@@ -552,18 +582,14 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
             全部
           </button>
           <button
+            v-for="domain in DOMAINS"
+            :key="domain.id"
             type="button"
-            :class="{ 'is-active': activeTemplateKind === 'wellbeing' }"
-            @click="activeTemplateKind = 'wellbeing'"
+            :aria-pressed="activeTemplateKind === domain.id"
+            :class="{ 'is-active': activeTemplateKind === domain.id }"
+            @click="activeTemplateKind = domain.id"
           >
-            心理活动
-          </button>
-          <button
-            type="button"
-            :class="{ 'is-active': activeTemplateKind === 'career' }"
-            @click="activeTemplateKind = 'career'"
-          >
-            生涯发展
+            {{ domain.label }}
           </button>
         </div>
         <article v-for="template in visibleTemplates" :key="template.id" class="tpl-card">
@@ -579,7 +605,7 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
           <div class="tpl-card__body">
             <p class="tpl-card__name">{{ template.name }}</p>
             <p class="tpl-card__tag">{{ template.tagline }}</p>
-            <button type="button" class="btn btn--sm btn--block" @click="applyTemplate(template.id)">使用模板</button>
+            <button type="button" class="btn btn--sm btn--block" @click="applyTemplate(template)">使用模板</button>
           </div>
         </article>
       </section>
@@ -588,11 +614,7 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
       <section v-else class="poster-tab">
         <div class="poster-tab__visual">
           <div class="poster-source-switch" role="group" aria-label="海报来源">
-            <button
-              type="button"
-              :class="{ 'is-active': posterSource === 'upload' }"
-              @click="posterSource = 'upload'"
-            >
+            <button type="button" :class="{ 'is-active': posterSource === 'upload' }" @click="posterSource = 'upload'">
               上传已有图片
             </button>
             <button type="button" :class="{ 'is-active': posterSource === 'ai' }" @click="posterSource = 'ai'">
@@ -624,7 +646,12 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
               <span class="field__label">海报画面描述</span>
               <textarea v-model="posterPrompt" class="textarea" rows="4" :placeholder="posterPromptPlaceholder" />
             </label>
-            <button type="button" class="btn btn--primary btn--block" :disabled="posterGenerating" @click="generatePoster">
+            <button
+              type="button"
+              class="btn btn--primary btn--block"
+              :disabled="posterGenerating || posterParsing"
+              @click="generatePoster"
+            >
               <Icon name="spark" :size="14" />{{ posterGenerating ? '正在生成海报…' : '生成海报底图' }}
             </button>
             <p class="hint">AI 只生成视觉底图，活动名称、时间、地点和隐私说明仍由你核对。</p>
@@ -636,6 +663,7 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
             <Icon name="wand" :size="12" />
             正在读海报里的活动信息…
           </p>
+          <p v-else-if="posterSource === 'ai'" class="poster-tab__note">生成的是海报底图，请手动确认活动信息。</p>
           <p v-else-if="posterVisionOff" class="poster-tab__note">
             <Icon name="info" :size="12" />
             读图功能没开（智能体没配视觉模型），下面的字段请手动填写。
@@ -667,7 +695,14 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
             <span class="field__label">人数上限</span>
             <input v-model.number="posterForm.capacity" class="input" type="number" min="0" />
           </label>
-          <button type="button" class="btn btn--primary btn--block" @click="applyPoster">用这些信息生成页面</button>
+          <button
+            type="button"
+            class="btn btn--primary btn--block"
+            :disabled="posterGenerating || posterParsing"
+            @click="applyPoster"
+          >
+            用这些信息生成页面
+          </button>
           <p v-if="posterMeta" class="hint">{{ posterMeta }}</p>
           <p v-if="posterName" class="hint">已选择：{{ posterName }}</p>
         </div>
@@ -678,6 +713,12 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
 
 <style scoped>
 .create {
+  --brand-50: #fff1df;
+  --brand-100: #ffd4bf;
+  --brand-700: #172c48;
+  --brand-600: #172c48;
+  --accent-500: #ec8069;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -909,7 +950,7 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
 /* 模板 */
 .tpl-tab {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
   gap: 10px;
 }
 
@@ -1136,9 +1177,15 @@ const FORM_FIELDS: { key: PosterTextKey; label: string; placeholder: string }[] 
   color: var(--ink-700);
 }
 
+.create__tabs,
+.tpl-tab__kinds,
+.result__foot,
+.result__buttons {
+  flex-wrap: wrap;
+}
 @media (max-width: 860px) {
   .tpl-tab {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
   }
 
   .poster-tab {

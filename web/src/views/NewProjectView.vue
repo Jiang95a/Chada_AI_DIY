@@ -1,96 +1,72 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, watch, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import WorkspaceShell from '@/components/studio/WorkspaceShell.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useToast } from '@/composables/useToast'
 import { useProjectStore } from '@/stores/projects'
-import { loadTemplateCatalog, type TemplateCatalogItem } from '@/services/templates'
-import coverGarden from '@/assets/photos/activity-garden.jpg'
-import coverSelfCare from '@/assets/photos/activity-selfcare.jpg'
+import { loadCreationCatalog, type TemplateCatalogItem } from '@/services/templates'
+import { DOMAINS, templateDomain } from '@/services/creationScenes'
+import { personalizeDoc } from '@/services/planner'
+import type { CreationDomain } from '@/data/templates'
+import coverSupport from '@/assets/photos/activity-garden.jpg'
+import coverCareer from '@/assets/photos/career-talk.jpg'
 import coverClub from '@/assets/photos/activity-club.jpg'
-import coverWorkshop from '@/assets/photos/activity-workshop.jpg'
+import coverCreative from '@/assets/photos/activity-workshop.jpg'
 
 const router = useRouter()
 const projectStore = useProjectStore()
 const toast = useToast()
-const selectedTemplate = ref('recruit')
-const templates = ref<TemplateCatalogItem[]>([])
-const title = ref('考试周心晴游园会')
-const org = ref('心屿心理协会')
-const activityType = ref('心晴活动')
-const prompt = ref(
-  '做一个考试周心晴游园会页面，需要活动介绍、互动摊位、匿名报名和保密说明。整体风格温柔、安静，不要做心理诊断。'
-)
-
-let pendingProjectId = ''
-
+const catalog = ref<TemplateCatalogItem[]>([])
+const domain = ref<CreationDomain>('club')
+const selectedTemplate = ref('')
+const title = ref('')
+const org = ref('')
+const prompt = ref('')
+const creating = ref(false)
+const covers = { club: coverClub, creative: coverCreative, career: coverCareer, support: coverSupport }
+const templates = computed(() => catalog.value.filter((item) => templateDomain(item) === domain.value))
+const selected = computed(() => templates.value.find((item) => item.id === selectedTemplate.value))
+const preview = computed(() => selected.value?.build())
+const action = computed(() => preview.value?.pages.find((page) => page.role === 'form')?.name)
+watch(templates, (items) => {
+  selectedTemplate.value = items[0]?.id ?? ''
+})
 onMounted(async () => {
-  // 新建心晴活动只展示心理模板；生涯和通用活动模板不在这里重复出现。
-  const all = await loadTemplateCatalog()
-  templates.value = all.filter((item) => item.kind === 'wellbeing')
-  if (!templates.value.some((item) => item.id === selectedTemplate.value)) {
-    selectedTemplate.value = templates.value[0]?.id ?? ''
-  }
+  catalog.value = await loadCreationCatalog()
 })
 
-async function ensureProject() {
-  if (pendingProjectId) {
-    const existing = projectStore.getById(pendingProjectId)
-    if (existing) return existing
-  }
-  const template = templates.value.find((item) => item.id === selectedTemplate.value)
-  const project = await projectStore.createProjectRemote({
-    title: title.value,
-    org: org.value,
-    type: activityType.value.trim() || template?.name || '心理活动',
-    templateId: selectedTemplate.value,
-  })
-  pendingProjectId = project.id
-  return project
-}
-
-async function startWithTemplate(): Promise<void> {
+async function create(poster = false): Promise<void> {
+  if (creating.value || !selected.value || !preview.value) return
+  creating.value = true
   try {
-    const project = await ensureProject()
-    await router.push(`/editor/${project.id}`)
+    const template = selected.value
+    const document = personalizeDoc(template.build(), title.value, org.value)
+    const project = await projectStore.createProjectRemote({
+      title: document.title,
+      org: document.meta.org,
+      type: template.name,
+      templateId: template.id,
+      document,
+    })
+    await router.push({ path: `/editor/${project.id}`, query: poster ? { create: 'poster' } : undefined })
   } catch (error) {
     toast.pushToast(error instanceof Error ? error.message : '创建项目失败，请稍后重试', 'error')
-  }
-}
-
-async function openCreate(tab: 'poster'): Promise<void> {
-  try {
-    const project = await ensureProject()
-    await router.push({ path: `/editor/${project.id}`, query: { create: tab } })
-  } catch (error) {
-    toast.pushToast(error instanceof Error ? error.message : '创建项目失败，请稍后重试', 'error')
+  } finally {
+    creating.value = false
   }
 }
 
 function openAiGenerator(): void {
-  const value = prompt.value.trim()
-  void router.push({
-    path: '/ai',
-    query: value ? { prompt: value } : undefined,
-  })
-}
-
-function templateTone(id: string): string {
-  const category = templates.value.find((item) => item.id === id)?.category
-  return (
-    { recruit: 'photo', recruitment: 'photo', signup: 'event', registration: 'event', vote: 'vote', checkin: 'habit' }[
-      category || id
-    ] ?? 'event'
-  )
-}
-
-function templateImage(template: TemplateCatalogItem): string {
-  const name = template.name
-  if (name.includes('打卡') || name.includes('关怀')) return coverSelfCare
-  if (name.includes('问答') || name.includes('知识')) return coverWorkshop
-  if (name.includes('招新') || name.includes('社团')) return coverClub
-  return coverGarden
+  const text = [
+    title.value.trim() && `「${title.value.trim()}」`,
+    selected.value?.name,
+    org.value.trim() && `主办：${org.value.trim()}`,
+    prompt.value.trim(),
+  ]
+    .filter(Boolean)
+    .join('，')
+  void router.push({ path: '/ai', query: { prompt: text } })
 }
 </script>
 
@@ -99,10 +75,10 @@ function templateImage(template: TemplateCatalogItem): string {
     <main class="create-page studio-create">
       <div class="create-heading">
         <div>
-          <RouterLink class="create-back" to="/projects"><span>←</span>返回心晴运营台</RouterLink>
+          <RouterLink class="create-back" to="/projects"><span>←</span>返回项目列表</RouterLink>
           <p class="eyebrow">Page workshop</p>
-          <h1>制作一个心晴活动页面</h1>
-          <p>从心理活动模板开始，也可以上传海报，让 AI 帮你整理活动信息。</p>
+          <h1>制作一个校园活动页面</h1>
+          <p>选一个场景直接开工，或带着需求去生成草稿。</p>
         </div>
         <div class="create-steps" aria-label="创建流程">
           <span class="is-active"><b>1</b> 描述活动</span><i /> <span><b>2</b> 生成页面</span><i />
@@ -121,19 +97,18 @@ function templateImage(template: TemplateCatalogItem): string {
           </div>
           <label class="field">
             <span>活动名称</span>
-            <input v-model="title" />
-            <small>页面顶部和分享卡片都会使用这个名称。</small>
+            <input v-model="title" maxlength="40" :placeholder="preview?.title" />
+            <small>留空将使用模板名称。</small>
           </label>
           <div class="field-row">
-            <label class="field"><span>组织者</span><input v-model="org" /></label>
+            <label class="field"
+              ><span>组织者</span
+              ><input v-model="org" maxlength="60" :placeholder="preview?.meta.org || '填写组织名称（选填）'"
+            /></label>
             <label class="field">
               <span>活动类型</span>
-              <select v-model="activityType">
-                <option value="心理社团">心理社团</option>
-                <option value="心晴活动">心晴活动</option>
-                <option value="心理科普">心理科普</option>
-                <option value="自我关怀">自我关怀</option>
-                <option value="安心表达">安心表达</option>
+              <select v-model="domain">
+                <option v-for="item in DOMAINS" :key="item.id" :value="item.id">{{ item.label }}</option>
               </select>
             </label>
           </div>
@@ -142,19 +117,14 @@ function templateImage(template: TemplateCatalogItem): string {
           <div class="create-section-heading">
             <span>02</span>
             <div>
-              <h2>从心晴模板开始</h2>
-              <p>模板已经包含心理活动常用页面和安心说明。</p>
+              <h2>选择页面模板</h2>
+              <p>切换活动类型可以查看其他领域的模板。</p>
             </div>
           </div>
           <div id="templates" class="template-grid">
-            <label
-              v-for="template in templates"
-              :key="template.id"
-              class="template-option"
-              :class="`template-option--${templateTone(template.id)}`"
-            >
+            <label v-for="template in templates" :key="template.id" class="template-option">
               <input v-model="selectedTemplate" name="template" type="radio" :value="template.id" />
-              <img class="template-option__image" :src="templateImage(template)" alt="" loading="lazy" decoding="async" />
+              <img class="template-option__image" :src="covers[domain]" alt="" loading="lazy" decoding="async" />
               <span class="template-check"><Icon name="check" :size="12" /></span>
               <span class="template-code">{{ template.scene }}</span>
               <span class="template-art" aria-hidden="true"><i /><i /><i /></span>
@@ -173,10 +143,10 @@ function templateImage(template: TemplateCatalogItem): string {
           </div>
           <label class="field">
             <span>活动需求</span>
-            <textarea v-model="prompt" rows="5" />
-            <small>描述得越具体，生成的内容越接近你的预期。</small>
+            <textarea v-model="prompt" rows="4" maxlength="800" :placeholder="selected?.tagline" />
+            <small>活动需求仅用于 AI 辅助生成，直接使用模板不会自动填写这些内容。</small>
           </label>
-          <button class="poster-upload" type="button" @click="openCreate('poster')">
+          <button class="poster-upload" type="button" :disabled="creating || !selected" @click="create(true)">
             <span class="poster-upload-icon"><Icon name="upload" :size="19" /></span>
             <span><strong>制作活动海报</strong><small>上传已有图片，或让 AI 生成新的视觉底图</small></span>
             <span class="poster-upload-action">开始制作</span>
@@ -184,50 +154,138 @@ function templateImage(template: TemplateCatalogItem): string {
 
           <div class="create-form-actions">
             <RouterLink class="app-button app-button--secondary" to="/projects">取消</RouterLink>
-            <button class="app-button app-button--secondary" type="button" @click="openAiGenerator">
+            <button
+              class="app-button app-button--secondary"
+              type="button"
+              :disabled="creating"
+              @click="openAiGenerator"
+            >
               <Icon name="spark" :size="16" /> AI 辅助生成
             </button>
-            <button class="app-button app-button--primary" type="button" @click="startWithTemplate">
-              <Icon name="wand" :size="16" /> 使用模板进入页面工坊
+            <button
+              class="app-button app-button--primary"
+              type="button"
+              :disabled="creating || !selected"
+              @click="create()"
+            >
+              <Icon name="wand" :size="16" /> {{ creating ? '正在创建…' : '使用模板进入页面工坊' }}
             </button>
           </div>
         </section>
 
-        <aside class="create-preview">
+        <aside v-if="preview && selected" class="create-preview" aria-live="polite">
           <div class="create-preview-header">
-            <span>页面工坊将为你准备</span>
-            <span class="create-preview-badge"><Icon name="spark" :size="12" />智能生成</span>
+            <span>页面预览</span><span>{{ preview.pages.length }} 页</span>
           </div>
           <div class="create-phone">
-            <div class="create-phone-nav"><span>心屿心理协会</span><span>•••</span></div>
+            <div class="create-phone-nav">
+              <span>{{ org.trim() || preview.meta.org || selected.scene }}</span
+              ><span>•••</span>
+            </div>
             <div class="create-phone-hero">
-              <span>PAUSE · BREATHE · CONNECT</span><strong>给忙碌的心<br />留一小块空地</strong><i />
+              <span>{{ selected.scene }}</span
+              ><strong>{{ title.trim() || preview.title }}</strong>
             </div>
             <div class="create-phone-content">
-              <span class="create-phone-kicker">A GENTLE EVENT</span>
-              <strong>考试周，也可以有一点轻松</strong>
-              <p>一起做几个轻量互动练习，不需要分享不想说的故事。</p>
-              <div class="create-phone-info"><span>本周五 18:30</span><span>心理健康中心活动室</span></div>
-              <div class="create-phone-button">匿名报名</div>
+              <strong>{{ selected.name }}</strong>
+              <p>{{ selected.tagline }}</p>
+              <div class="create-phone-info">
+                <span>{{ preview.meta.startAt || '时间待补充' }}</span
+                ><span>{{ preview.meta.place || '地点待补充' }}</span>
+              </div>
+              <div v-if="action" class="create-phone-button">{{ action }}</div>
             </div>
           </div>
           <div class="create-preview-list">
-            <div>
-              <span class="create-preview-check"><Icon name="check" :size="11" /></span
-              ><span><strong>多页面活动页</strong><small>介绍、参与说明、表单、确认页</small></span>
-            </div>
-            <div>
-              <span class="create-preview-check"><Icon name="check" :size="11" /></span
-              ><span><strong>安心参与组件</strong><small>信息卡、保密提示、表单、二维码</small></span>
-            </div>
-            <div>
-              <span class="create-preview-check"><Icon name="check" :size="11" /></span
-              ><span><strong>发布与参与数据</strong><small>实时预览、分享二维码和参与统计</small></span>
+            <div v-for="(page, index) in preview.pages" :key="page.id">
+              <span class="create-preview-check">{{ index + 1 }}</span
+              ><span
+                ><strong>{{ page.name }}</strong
+                ><small>{{ page.blocks.length }} 个组件</small></span
+              >
             </div>
           </div>
-          <p class="create-preview-tip">生成后仍可以在页面工坊里自由修改文案、颜色和页面结构。</p>
+          <p class="create-preview-tip">模板是可编辑的示例。发布前请核对活动安排与表单字段。</p>
         </aside>
       </div>
     </main>
   </WorkspaceShell>
 </template>
+
+<style scoped>
+.studio-create {
+  --primary: #172c48;
+  --brand-700: #172c48;
+  --accent-600: #ad422d;
+}
+.create-preview,
+.create-form-card {
+  background: #fffdf7;
+  min-width: 0;
+}
+.template-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+}
+.template-option:has(input:checked),
+.template-option:focus-within {
+  outline: 3px solid #ec8069;
+  outline-offset: 2px;
+}
+.template-option::after {
+  background: linear-gradient(180deg, #172c4855, #0e2039db);
+}
+.template-code {
+  padding-right: 24px;
+}
+.template-option strong {
+  margin-top: auto;
+}
+.create-phone {
+  max-width: 90%;
+  overflow-wrap: anywhere;
+}
+.create-phone-nav,
+.create-phone-hero {
+  background: #172c48;
+}
+.create-phone-hero span {
+  color: #ffa58e;
+}
+.create-phone-button {
+  background: #172c48;
+}
+.create-preview-check {
+  color: #172c48;
+  background: #ffd9ca;
+}
+.create-phone span,
+.create-phone p,
+.create-preview-list small,
+.create-preview-tip,
+.template-option small {
+  font-size: 11px;
+}
+.create-phone-nav {
+  height: auto;
+  padding: 10px;
+}
+.create-preview-list strong,
+.create-phone-button {
+  font-size: 12px;
+}
+.create-form-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 1160px) {
+  .create-preview {
+    display: block;
+  }
+  .create-phone {
+    display: none;
+  }
+  .create-preview-list {
+    padding-top: 14px;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  }
+}
+</style>
