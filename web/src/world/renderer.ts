@@ -60,6 +60,7 @@ export function mountWorld(
     key.color.set(sunset ? 0xffc49e : night ? 0xabcfff : 0xfff4de)
     key.intensity = night ? 1.33 : 2.05
     rim.color.set(night ? 0x99caff : 0xffb076)
+    map.cable.color.set(night ? 0xa2aecb : 0x263751)
     draw()
   }
   function visit(i: number) {
@@ -104,11 +105,17 @@ export function mountWorld(
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld()
     if (!room) map.animate(clock)
-    friend.group.position
-      .copy(target)
-      .add(room ? new T.Vector3(-2.55, 1.25, 1.5) : new T.Vector3(-3.4 / zoom, 3.3 / zoom, 1.5 / zoom))
+    if (room) {
+      // 室内引导员停在镜头左侧，转动房间时也不会穿过墙壁。
+      friend.group.position
+        .set(-Math.min(4.55, half * ratio - 1), 0.75, 4.7)
+        .applyQuaternion(camera.quaternion)
+        .add(target)
+    } else {
+      friend.group.position.set(-9.4 / zoom, 3.3 / zoom, 0.7 / zoom).add(target)
+    }
     friend.group.position.y += Math.sin(clock * 1.6) * 0.16
-    friend.group.scale.setScalar(room ? 0.66 : 1.25 / zoom)
+    friend.group.scale.setScalar(room ? 0.55 : 1.25 / zoom)
     friend.animate(clock, think ? 'think' : progress < 1 ? 'travel' : room ? 'happy' : 'idle')
     renderer.render(scene, camera)
     const pts = room ? room.anchors : map.islands.map((m) => m.position.clone().add(new T.Vector3(0, 3.35, 0)))
