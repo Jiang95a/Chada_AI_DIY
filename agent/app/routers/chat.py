@@ -17,7 +17,7 @@ from fastapi.responses import StreamingResponse
 
 from app.core.guard import get_rate_limiter
 from app.schemas.chat_schema import ChatRequest, ChatResponse, HistoryResponse
-from app.services import agent_service, audit
+from app.services import agent_service, audit, panel
 from app.services.llm_client import LLMFormatError, LLMNotConfigured
 from app.services.memory.chat_history import get_history
 
@@ -35,6 +35,18 @@ def _check_rate(request: Request, kind: str) -> None:
             detail={"code": "RATE_LIMITED", "message": f"请求太频繁，{wait} 秒后再试"},
             headers={"Retry-After": str(wait)},
         )
+
+
+@router.post('/panel', summary='策划提议与独立复核')
+def review_panel(req: panel.ReviewRequest, request: Request) -> dict:
+    _check_rate(request, 'panel')
+    try:
+        return panel.review(req)
+    except LLMNotConfigured as exc:
+        raise HTTPException(503, '模型未配置') from exc
+    except Exception as exc:
+        logger.warning('panel failed: %s', type(exc).__name__)
+        raise HTTPException(502, '未获得完整的双人审核结果') from exc
 
 
 @router.post("/chat", response_model=ChatResponse, summary="一问一答")

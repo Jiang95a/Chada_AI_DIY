@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch, toRaw } from 'vue'
 import type { Doc, Page } from '@/types/editor'
 import type { AgentReply } from '@/services/agent'
 import { assess, relax, roles } from '@/services/rehearsal'
@@ -9,11 +9,13 @@ const execution = computed(() => props.reply?.execution)
 const checks = computed(() => assess(props.doc.pages))
 const proposed = computed(() => relax(props.doc.pages, checks.value.edits))
 const previous = shallowRef<Page[]>()
+let applied: Page[] | undefined
 watch(
-  () => props.doc,
-  () => {
-    previous.value = undefined
-  }
+  () => props.doc.pages,
+  (next) => {
+    if (toRaw(next) !== applied) previous.value = undefined
+  },
+  { flush: 'sync' }
 )
 function toggle() {
   if (previous.value) {
@@ -21,7 +23,8 @@ function toggle() {
     previous.value = undefined
   } else {
     previous.value = props.doc.pages
-    emit('apply', proposed.value)
+    applied = proposed.value
+    emit('apply', applied)
   }
 }
 const retrieval = computed(() => {

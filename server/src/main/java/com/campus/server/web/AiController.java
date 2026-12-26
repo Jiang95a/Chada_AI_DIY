@@ -43,6 +43,11 @@ public class AiController {
         return ApiResponse.ok(aiService.chat(message, threadId, systemExtra));
     }
 
+    @PostMapping("/panel")
+    public ApiResponse.Envelope<JsonNode> panel(@RequestBody JsonNode body) {
+        return ApiResponse.ok(aiService.reviewPanel(body));
+    }
+
     @GetMapping("/agent/health")
     public ApiResponse.Envelope<Map<String, Object>> agentHealth() {
         return ApiResponse.ok(aiService.capabilities());

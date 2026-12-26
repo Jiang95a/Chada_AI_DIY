@@ -28,6 +28,8 @@ def build_llm(
     temperature: float | None = None,
     max_tokens: int | None = None,
     streaming: bool = False,
+    timeout: float | None = None,
+    max_retries: int = 2,
 ) -> ChatOpenAI:
     """按配置造一个聊天模型。所有参数集中在这儿，别处不要直接 new ChatOpenAI。"""
     settings = get_settings()
@@ -41,8 +43,8 @@ def build_llm(
         api_key=settings.llm_api_key,
         base_url=settings.base_url,
         temperature=settings.llm_temperature if temperature is None else temperature,
-        timeout=settings.llm_timeout,
-        max_retries=2,
+        timeout=timeout if timeout is not None else settings.llm_timeout,
+        max_retries=max_retries,
         max_tokens=max_tokens or settings.llm_max_tokens,
         streaming=streaming,
     )

@@ -89,6 +89,32 @@ public class AiService {
         }
     }
 
+    /** 只传匿名类别与影响范围，不转发活动正文、表单内容或身份信息。 */
+    public JsonNode reviewPanel(JsonNode input) {
+        JsonNode rows = input.path("candidates");
+        if (input.size() != 2 || !List.of("privacy", "speed", "participation").contains(input.path("priority").asText())
+                || !rows.isArray() || rows.isEmpty() || rows.size() > 20) {
+            throw BizException.invalid("请提供有效的审核目标和候选项");
+        }
+        for (JsonNode row : rows) {
+            JsonNode count = row.path("affected");
+            if (row.size() != 2 || !List.of("identity", "story", "burden").contains(row.path("category").asText())
+                    || !count.isInt() || count.intValue() < 1 || count.intValue() > 4) {
+                throw BizException.invalid("只接受匿名的报名约束");
+            }
+        }
+        try {
+            JsonNode response = agentClient.post().uri("/panel").contentType(MediaType.APPLICATION_JSON)
+                    .body(JsonUtil.toJson(input)).retrieve().body(JsonNode.class);
+            if (response != null && response.path("approved").isArray() && response.path("selected").isArray()) {
+                return response;
+            }
+        } catch (RestClientException ex) {
+            log.debug("报名审核失败: {}", ex.getClass().getSimpleName());
+        }
+        throw new BizException(com.campus.server.common.ErrorCode.AGENT_UNAVAILABLE, "审核暂不可用，可继续本地复测");
+    }
+
     /** 仅公开生成所需的能力位，避免泄露内网地址、数据库配置或密钥。 */
     public Map<String, Object> capabilities() {
         try {

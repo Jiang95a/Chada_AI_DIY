@@ -11,6 +11,7 @@ import type { AgentReply } from '@/services/agent'
 import { hasCareWords } from '@/services/traceParser'
 import WorkflowReceipt from '@/components/studio/WorkflowReceipt.vue'
 import ModelCheck from '@/components/studio/ModelCheck.vue'
+import PlanPanel from '@/components/studio/PlanPanel.vue'
 import type { Doc } from '@/types/editor'
 
 const EXAMPLES = [
@@ -310,6 +311,7 @@ onMounted(async () => {
           <em>{{ summary.pages }} 页 · {{ summary.blocks }} 个组件</em>
         </header>
         <p>{{ result.reason }}</p>
+        <PlanPanel :pages="result.doc.pages" :locked="busy" @apply="result.doc.pages = $event" />
         <div class="ai-result-pages">
           <article v-for="(page, index) in result.doc.pages" :key="page.id">
             <b>0{{ index + 1 }}</b>

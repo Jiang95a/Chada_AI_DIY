@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import RehearsalBoard from '@/components/RehearsalBoard.vue'
 import { examplePages } from '@/services/rehearsal'
 import { localDoc } from '@/services/planner'
+import PlanPanel from '@/components/studio/PlanPanel.vue'
 import TheatreJourney from '@/components/TheatreJourney.vue'
 const tabs = ['活动沙盘', '情景剧场', '成长图'] as const
 const route = useRoute()
@@ -101,6 +102,13 @@ function restart() {
         <small>本地模板 · {{ sample.length }} 页 · 切换会重置报名修改，不发布活动</small>
       </div>
       <RehearsalBoard :key="session" :pages="sample" :title="selected" demo @tested="tested = $event" @apply="save" />
+      <PlanPanel
+        v-if="demoMode"
+        :key="'panel' + session + selected"
+        :pages="sample"
+        offline
+        @apply="(pages) => (pages === original ? restore() : save(pages))"
+      />
       <div v-if="saved" class="saved" role="status">
         样例已更新，可再次运行验证。
         <button @click="restore">恢复原样</button>
