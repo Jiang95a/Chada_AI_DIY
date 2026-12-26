@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { scripts, alternative } from '@/services/theatre'
+import { computed, ref, watch } from 'vue'
+import { scripts, alternative, continueScene, practice, type Epilogue } from '@/services/theatre'
 import { getAccessToken } from '@/services/http'
 
-defineProps<{ mapOpen: boolean }>()
+const props = defineProps<{ mapOpen: boolean }>()
 const emit = defineEmits<{ navigate: [page: '成长图' | '情景剧场'] }>()
 type Route = { scene: number; branch: number; end: number }
 const current = ref(0)
@@ -16,13 +16,23 @@ const ending = computed(() => (last.value === undefined ? undefined : branch.val
 const archive = computed(() =>
   scripts.map((script, i) => ({ script, paths: history.value.filter((p) => p.scene === i) }))
 )
-const busy = ref(false)
+const busy = ref<'rewrite' | 'continue'>()
 const suggestion = ref('')
+const failure = ref('')
+const extra = ref<{ source: '预设加练' | 'AI 续幕'; script: Epilogue }>()
+const picked = ref<Epilogue['choices'][number]>()
 let revision = 0
-function open(index: number, b?: number, e?: number) {
+function resetExtra() {
   revision++
-  busy.value = false
+  busy.value = undefined
   suggestion.value = ''
+  failure.value = ''
+  picked.value = undefined
+  extra.value = undefined
+}
+watch(() => props.mapOpen, resetExtra)
+function open(index: number, b?: number, e?: number) {
+  resetExtra()
   current.value = index
   first.value = b
   last.value = e
@@ -35,18 +45,28 @@ function finish(e: number) {
   if (!history.value.some((p) => p.scene === current.value && p.branch === b && p.end === e))
     history.value.push({ scene: current.value, branch: b, end: e })
 }
-async function rewrite() {
+function localPractice() {
+  resetExtra()
+  extra.value = { source: '预设加练', script: practice[scene.value.name]! }
+}
+async function generate(mode: 'rewrite' | 'continue') {
   if (!branch.value || !ending.value || busy.value) return
-  const id = ++revision
-  busy.value = true
-  suggestion.value = ''
+  resetExtra()
+  const id = revision
+  busy.value = mode
   try {
-    const result = await alternative(scene.value, branch.value, ending.value[0])
-    if (id === revision) suggestion.value = result
+    const args = [scene.value, branch.value, ending.value[0]] as const
+    if (mode === 'continue') {
+      const result = await continueScene(...args)
+      if (id === revision) extra.value = { source: 'AI 续幕', script: result }
+    } else {
+      const result = await alternative(...args)
+      if (id === revision) suggestion.value = result
+    }
   } catch {
-    if (id === revision) suggestion.value = '暂时没有可用的改写，请稍后重试。'
+    if (id === revision) failure.value = '暂时没有可用的 AI 内容。可以重试，或选择预设加练。'
   } finally {
-    if (id === revision) busy.value = false
+    if (id === revision) busy.value = undefined
   }
 }
 </script>
@@ -102,12 +122,42 @@ async function rewrite() {
           </template>
           <template v-else>
             <strong>这条对话已记入成长图</strong>
-            <div v-if="getAccessToken()">
-              <small>仅发送剧本预设对白</small>
-              <button :disabled="busy" @click="rewrite">{{ busy ? '改写中…' : 'AI 换个说法' }}</button>
-              <p v-if="suggestion" role="status">{{ suggestion }}</p>
+            <div v-if="!extra" class="extras">
+              <small v-if="getAccessToken()">选择 AI 功能时，仅发送此路径的预设对白。加练不计入成长图。</small>
+              <small v-else>加练不计入成长图。登录后还可用 AI 续写或改写对白。</small>
+              <button @click="localPractice">预设加练</button>
+              <template v-if="getAccessToken()">
+                <button :disabled="!!busy" @click="generate('continue')">
+                  {{ busy === 'continue' ? '续写中…' : 'AI 续写一幕' }}
+                </button>
+                <button :disabled="!!busy" @click="generate('rewrite')">
+                  {{ busy === 'rewrite' ? '改写中…' : 'AI 换个说法' }}
+                </button>
+              </template>
+              <p v-if="suggestion" role="status">AI 改写：{{ suggestion }}</p>
+              <p v-if="failure" role="status">{{ failure }}</p>
             </div>
-            <small v-else>当前为预设对话。登录后可选择用 AI 改写最后一句。</small>
+            <div v-else class="extras" aria-live="polite">
+              <small>{{ extra.source }} · {{ scene.role }}　/　不计入成长图</small>
+              <p>{{ extra.script.opening }}</p>
+              <template v-if="!picked">
+                <button
+                  v-for="choice in extra.script.choices"
+                  :key="choice.line"
+                  class="choice"
+                  @click="picked = choice"
+                >
+                  {{ choice.line }}
+                </button>
+              </template>
+              <template v-else>
+                <p class="mine">{{ picked.line }}</p>
+                <small>{{ scene.role }}</small>
+                <p>{{ picked.reply }}</p>
+                <button @click="picked = undefined">再选一次</button>
+              </template>
+              <button @click="resetExtra">结束加练</button>
+            </div>
           </template>
           <div class="actions" v-if="branch">
             <button @click="open(current, ending ? first : undefined)">回到上一步</button>
@@ -237,6 +287,19 @@ small {
   width: 100%;
   padding: 12px 15px;
   margin-top: 10px;
+}
+.extras {
+  border-block: 1px solid var(--line);
+  margin-top: 12px;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.extras button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.extras p:last-child {
+  margin-bottom: 0;
 }
 .actions {
   margin-top: 14px;
