@@ -10,7 +10,7 @@ const cases = [
   { path: '/forgot-password', selector: '.auth-page', text: '找回密码' },
   { path: '/reset-password', selector: '.auth-page', text: '设置新密码' },
   { path: '/projects', selector: '.studio-dashboard', text: '运营概览' },
-  { path: '/projects/new', selector: '.studio-create', text: '制作一个心晴活动页面' },
+  { path: '/projects/new', selector: '.studio-create', text: '制作一个校园活动页面' },
   { path: '/published', selector: '.published-page', text: '参与数据' },
   { path: '/templates', selector: '.templates-page', text: '模板库' },
   { path: '/ai', selector: '.ai-page', text: '让 AI 一起构思校园活动' },
@@ -21,11 +21,11 @@ const cases = [
   { path: '/profile', selector: '.account-page', text: '个人资料' },
   { path: '/settings', selector: '.settings-page', text: '偏好设置' },
   { path: '/help', selector: '.help-page', text: '帮助与反馈' },
-  { path: '/trace', selector: '.trace-page', text: '你是怎么想过来的' },
+  { path: '/trace', selector: '.trace-page', text: '沿着时间，回看你的足迹' },
   { path: '/editor/demo', selector: '.studio-editor', text: '质量检查' },
   // 测试环境无法连接 8080，按“断网才本地兜底”的规则回退到编辑器演示文档。
   // 后端返回 404/未发布时不会再走这个回退。
-  { path: '/p/heart-garden', selector: '.studio-activity', text: '和愿意倾听的人' },
+  { path: '/p/heart-garden', selector: '.studio-activity', text: '考试周心晴游园会' },
 ]
 
 describe('Vue 前端路由冒烟测试', () => {

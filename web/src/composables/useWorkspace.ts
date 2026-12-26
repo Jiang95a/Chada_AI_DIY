@@ -8,7 +8,7 @@ export interface WorkspaceOption {
 }
 
 const WORKSPACES: WorkspaceOption[] = [
-  { id: 'xinyu-club', name: '心屿心理协会', type: '心理社团 · 全校活动', avatar: '心' },
+  { id: 'xinyu-club', name: '心屿校园', type: '活动组织与创作', avatar: '心' },
 ]
 
 const selectedId = ref(WORKSPACES[0]!.id)

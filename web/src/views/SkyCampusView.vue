@@ -63,6 +63,10 @@ function cancel() {
   pending.value = false
   world?.thinking(false)
 }
+function destination(url: string) {
+  const target = router.resolve(url)
+  return { path: target.path, query: { ...target.query, fromIsland: place.value?.name } }
+}
 function go(i: number) {
   cancel()
   tip.value = ''
@@ -153,7 +157,7 @@ async function guide(online = false) {
             :key="i"
             class="pin"
             :style="{ left: p[0] + '%', top: p[1] + '%' }"
-            :to="place.objects[i]?.[2] ?? '/sky'"
+            :to="destination(place.objects[i]?.[2] ?? '/sky')"
             >{{ place.objects[i]?.[0] }} ↗</RouterLink
           ></template
         >
@@ -181,7 +185,7 @@ async function guide(online = false) {
           <p>{{ place?.clue ?? '点一座岛，或告诉我你想做什么。' }}</p>
         </div>
         <div v-if="place" class="actions">
-          <RouterLink v-for="o in place.objects" :key="o[0]" :to="o[2]">{{ o[1] }} ↗</RouterLink>
+          <RouterLink v-for="o in place.objects" :key="o[0]" :to="destination(o[2])">{{ o[1] }} ↗</RouterLink>
         </div>
         <form v-else @submit.prevent="guide(false)">
           <input v-model="query" maxlength="100" placeholder="例如：我想做张海报" aria-label="想去哪里" /><button

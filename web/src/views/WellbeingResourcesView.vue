@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StationArt from '@/components/public/StationArt.vue'
 import { RouterLink } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 
@@ -47,7 +48,7 @@ const contacts = [
 ]
 
 const journey = [
-  { title: '心理活动报名', text: '从一场低压力活动开始', to: '/campus' },
+  { title: '心理活动报名', text: '从一场低压力活动开始', to: '/campus?line=care' },
   { title: '试用心晴工具', text: '整理今天的想法与感受', to: '/tools' },
   { title: '先确认报名要求', text: '查看哪些信息可以不填', to: '/experience' },
   { title: '自愿参与，随时离开', text: '不分享也可以', to: null },
@@ -57,6 +58,7 @@ const journey = [
 <template>
   <main class="resources-page">
     <section class="resources-hero">
+      <StationArt scene="support" />
       <span>CAMPUS WELLBEING RESOURCES</span>
       <h1>不知道从哪里开始时，<br />可以先看看这里。</h1>
       <p>这里提供参与校园心理活动的信息和求助方向，不做心理诊断，也不替代专业帮助。</p>

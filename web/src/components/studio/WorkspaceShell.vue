@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
+import { places } from '@/world/places'
 import { useToast } from '@/composables/useToast'
 import { useAuthStore } from '@/stores/auth'
 import { useProjectStore } from '@/stores/projects'
@@ -16,6 +17,7 @@ import {
 
 const route = useRoute()
 const router = useRouter()
+const returnStop = computed(() => places.find((p) => p.name === route.query.fromIsland)?.name)
 const auth = useAuthStore()
 const projectStore = useProjectStore()
 const toast = useToast()
@@ -101,16 +103,16 @@ const pageTitle = computed(() => {
   if (route.path === '/projects') return '运营概览'
   if (route.path === '/published') return '参与数据'
   if (route.path === '/referrals') return '转介待办'
-  if (route.path === '/campus') return '心理活动'
+  if (route.path === '/campus') return '校园活动'
   if (route.path === '/projects/new') return '页面工坊'
-  if (route.path === '/templates') return '心晴模板'
-  if (route.path === '/ai') return 'AI 心情助手'
+  if (route.path === '/templates') return '活动模板'
+  if (route.path === '/ai') return 'AI 策划助手'
   if (route.path === '/profile') return '个人资料'
   if (route.path === '/settings') return '偏好设置'
   if (route.path === '/help') return '帮助与反馈'
   if (/^\/projects\/[^/]+\/(analytics|submissions|exports)$/.test(route.path)) return '活动数据'
   if (route.path.startsWith('/editor')) return '页面工坊'
-  if (route.path.startsWith('/p/')) return '心理活动预览'
+  if (route.path.startsWith('/p/')) return '校园活动预览'
   return '心屿工作台'
 })
 
@@ -267,7 +269,7 @@ onBeforeUnmount(() => {
         <span class="workspace-brand-mark"><span /><span /></span>
         <span class="workspace-brand-copy">
           <strong>心屿同行</strong>
-          <small>校园心理服务</small>
+          <small>校园创作中心</small>
         </span>
       </RouterLink>
 
@@ -291,7 +293,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="workspace-role-note">
             <p>当前权限</p>
-            <span>发起心理活动</span>
+            <span>发起校园活动</span>
             <span>管理本人活动与参与数据</span>
             <span>处理本人活动的转介待办</span>
           </div>
@@ -326,7 +328,7 @@ onBeforeUnmount(() => {
         </RouterLink>
         <RouterLink class="workspace-nav-item workspace-nav-item--visitor" to="/">
           <Icon name="external" :size="17" />
-          <span>访问用户前台</span>
+          <span>返回校园夜行线</span>
           <Icon name="arrow-right" :size="14" />
         </RouterLink>
       </nav>
@@ -340,7 +342,7 @@ onBeforeUnmount(() => {
           <span class="workspace-profile-avatar">{{ avatarText }}</span>
           <span>
             <strong>{{ displayName }}</strong>
-            <small>心晴运营员</small>
+            <small>活动组织者</small>
           </span>
           <Icon name="sliders" :size="15" />
         </button>
@@ -361,7 +363,7 @@ onBeforeUnmount(() => {
               ref="searchRef"
               v-model="searchText"
               aria-label="搜索项目"
-              placeholder="搜索心晴活动..."
+              placeholder="搜索校园活动..."
               @input="syncSearch"
               aria-keyshortcuts="Control+k Meta+k"
               @keydown.esc.prevent="clearSearch"
@@ -458,7 +460,7 @@ onBeforeUnmount(() => {
                 <span class="workspace-profile-avatar">{{ avatarText }}</span>
                 <span
                   ><strong>{{ displayName }}</strong
-                  ><small>{{ auth.user?.email || '心晴运营员' }}</small></span
+                  ><small>{{ auth.user?.email || '活动组织者' }}</small></span
                 >
               </div>
               <RouterLink to="/profile" @click="showUserMenu = false"
@@ -475,7 +477,11 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </header>
-      <div id="workspace-body" ref="contentRef" tabindex="-1" class="workspace-content"><slot /></div>
+      <div id="workspace-body" ref="contentRef" tabindex="-1" class="workspace-content">
+        <RouterLink v-if="returnStop" :to="{ path: '/sky', query: { stop: returnStop } }" class="return-island"
+          >← 返回{{ returnStop }}</RouterLink
+        ><slot />
+      </div>
     </div>
   </div>
 </template>
@@ -648,5 +654,11 @@ onBeforeUnmount(() => {
 .workspace-role-note span {
   color: var(--ink-500);
   font-size: 8px;
+}
+.return-island {
+  display: inline-block;
+  padding: 12px 20px;
+  color: var(--primary);
+  font-weight: 600;
 }
 </style>

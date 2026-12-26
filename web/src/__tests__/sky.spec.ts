@@ -47,7 +47,12 @@ it('轻量版可进入所有房间，游客不发请求', async () => {
     await button.trigger('click')
     await flushPromises()
     expect(w.get('h1').text()).toBe(places[i]!.name)
-    expect(w.findAll('.actions a').map((a) => a.attributes('href'))).toEqual(places[i]!.objects.map((o) => o[2]))
+    for (const [j, a] of w.findAll('.actions a').entries()) {
+      const url = new URL(a.attributes('href')!, 'https://example.org')
+      expect(url.searchParams.get('fromIsland')).toBe(places[i]!.name)
+      url.searchParams.delete('fromIsland')
+      expect(url.pathname + url.search).toBe(places[i]!.objects[j]![2])
+    }
   }
   await w.get('.heading button').trigger('click')
   await flushPromises()

@@ -2,15 +2,18 @@
 import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
-import { getAccessToken } from '@/services/http'
+import { useAuthStore } from '@/stores/auth'
 import { usePreferences, type ThemePreference } from '@/composables/usePreferences'
+import { places } from '@/world/places'
 import { useToast } from '@/composables/useToast'
 
 const content = ref<HTMLElement>()
 const route = useRoute()
+const returnStop = computed(() => places.find((p) => p.name === route.query.fromIsland)?.name)
 const router = useRouter()
 const toast = useToast()
-const authenticated = computed(() => Boolean(getAccessToken()))
+const auth = useAuthStore()
+const authenticated = computed(() => auth.isAuthenticated)
 const { theme, setTheme } = usePreferences()
 const themeOptions: Array<{ value: ThemePreference; label: string }> = [
   { value: 'sage', label: '鼠尾草绿' },
@@ -49,6 +52,8 @@ function cycleTheme(): void {
         <RouterLink to="/campus" :class="{ 'is-active': route.path === '/campus' }">
           <Icon name="calendar" :size="14" />校园活动
         </RouterLink>
+        <RouterLink to="/sky">云上校园</RouterLink>
+        <RouterLink to="/print" :class="{ 'is-active': route.path === '/print' }">印刷工坊</RouterLink>
         <RouterLink to="/tools" :class="{ 'is-active': route.path === '/tools' }">
           <Icon name="spark" :size="14" />心晴工具
         </RouterLink>
@@ -57,9 +62,6 @@ function cycleTheme(): void {
         </RouterLink>
         <RouterLink to="/trace" :class="{ 'is-active': route.path === '/trace' }">
           <Icon name="clock" :size="14" />我的轨迹
-        </RouterLink>
-        <RouterLink to="/about" :class="{ 'is-active': route.path === '/about' }">
-          <Icon name="users" :size="14" />关于心屿
         </RouterLink>
       </nav>
       <div class="public-nav-actions">
@@ -79,6 +81,10 @@ function cycleTheme(): void {
       </div>
     </header>
 
+    <div v-if="returnStop" class="return-strip">
+      <RouterLink :to="{ path: '/sky', query: { stop: returnStop } }">← 返回{{ returnStop }}</RouterLink
+      ><span>云上校园　/　{{ route.path === '/print' ? '印刷工坊' : '探索支线' }}</span>
+    </div>
     <div ref="content" id="content" tabindex="-1"><slot /></div>
 
     <nav class="public-mobile-nav" aria-label="移动端公共导航">
@@ -95,9 +101,7 @@ function cycleTheme(): void {
       <RouterLink to="/trace" :class="{ 'is-active': route.path === '/trace' }"
         ><Icon name="clock" :size="17" />轨迹</RouterLink
       >
-      <RouterLink to="/about" :class="{ 'is-active': route.path === '/about' }"
-        ><Icon name="users" :size="17" />关于</RouterLink
-      >
+      <RouterLink to="/sky"><Icon name="layers" :size="17" />群岛</RouterLink>
     </nav>
 
     <footer class="public-footer">
@@ -113,7 +117,7 @@ function cycleTheme(): void {
         <RouterLink to="/tools">心晴工具</RouterLink>
         <RouterLink to="/resources">心理资源</RouterLink>
         <RouterLink to="/about">关于心屿</RouterLink>
-        <RouterLink to="/experience">免登录体验</RouterLink>
+        <RouterLink to="/print">印刷工坊</RouterLink><RouterLink to="/experience?demo=1">游客体验</RouterLink>
         <RouterLink to="/help">使用帮助</RouterLink>
       </div>
       <div class="public-emergency">
@@ -536,6 +540,40 @@ function cycleTheme(): void {
   }
   .public-nav-actions {
     gap: 4px;
+  }
+}
+.return-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 5vw;
+  background: #12203b;
+  color: #fff1ce;
+  font-size: 13px;
+}
+.return-strip a {
+  color: #ffc49b;
+  font-weight: 700;
+  padding: 6px 0;
+}
+.public-footer-links {
+  flex-wrap: wrap;
+}
+.public-nav nav {
+  gap: clamp(8px, 1.35vw, 24px);
+}
+@media (max-width: 990px) {
+  .public-nav nav {
+    gap: 6px;
+  }
+  .public-nav nav a {
+    font-size: 12px;
+  }
+}
+@media (max-width: 460px) {
+  .return-strip span {
+    display: none;
   }
 }
 </style>

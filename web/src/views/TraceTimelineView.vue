@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StationArt from '@/components/public/StationArt.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import GrowthAtlas from '@/components/public/GrowthAtlas.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -182,8 +183,9 @@ watch(
 <template>
   <main class="trace-page">
     <section class="trace-hero">
+      <StationArt scene="trace" />
       <span class="trace-kicker">MY TRACE · 我的轨迹</span>
-      <h1>你是怎么想过来的</h1>
+      <h1>沿着时间，回看你的足迹</h1>
       <p>
         这里只有你自己留下的摘要、标签变化和还没回答的问题。默认不显示流水；没有选择「存进我的轨迹」的匿名便签不会出现在这里。
       </p>
