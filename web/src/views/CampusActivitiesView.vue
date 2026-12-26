@@ -13,6 +13,12 @@ const loading = ref(true)
 const offline = ref(false)
 const error = ref('')
 const search = ref('')
+const searchBox = ref<HTMLInputElement>()
+function clearFilters() {
+  search.value = ''
+  type.value = '全部'
+  searchBox.value?.focus()
+}
 const type = ref('全部')
 
 const types = computed(() => [
@@ -80,16 +86,18 @@ async function load(): Promise<void> {
     }))
     if (!activities.value.length) error.value = err instanceof Error ? err.message : '心理活动加载失败'
   } finally {
+    if (!types.value.includes(type.value)) type.value = '全部'
     loading.value = false
   }
 }
 
-function copyLink(slug: string): void {
-  const url = `${window.location.origin}/p/${slug}`
-  void navigator.clipboard
-    .writeText(url)
-    .then(() => toast.pushToast('活动链接已复制', 'success'))
-    .catch(() => toast.pushToast('复制失败，请手动打开活动', 'warn'))
+async function copyLink(slug: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(`${window.location.origin}/p/${slug}`)
+    toast.pushToast('活动链接已复制', 'success')
+  } catch {
+    toast.pushToast('复制失败，请打开活动并复制地址栏链接', 'warn')
+  }
 }
 
 onMounted(load)
@@ -122,13 +130,21 @@ onMounted(load)
     <section class="discover-panel">
       <label class="campus-search">
         <Icon name="search" :size="16" />
-        <input v-model="search" placeholder="搜索活动、心理社团或关键词" aria-label="搜索心理活动" />
+        <input
+          ref="searchBox"
+          v-model="search"
+          type="search"
+          @keydown.esc.prevent="clearFilters"
+          placeholder="搜索活动、心理社团或关键词"
+          aria-label="搜索心理活动"
+        />
       </label>
-      <div class="campus-types">
+      <div class="campus-types" role="group" aria-label="按活动类型筛选">
         <button
           v-for="item in types"
           :key="item"
           type="button"
+          :aria-pressed="type === item"
           :class="{ 'is-active': type === item }"
           @click="type = item"
         >
@@ -137,7 +153,13 @@ onMounted(load)
       </div>
     </section>
 
-    <section v-if="loading" class="campus-state">
+    <div class="filter-feedback" v-if="!loading && !error && activities.length">
+      <span role="status"
+        >{{ offline ? '本机' : '当前列表' }} · {{ visibleActivities.length }} / {{ activities.length }} 场活动</span
+      >
+      <button v-if="search || type !== '全部'" type="button" @click="clearFilters">清除筛选</button>
+    </div>
+    <section v-if="loading" class="campus-state" role="status">
       <Icon name="refresh" :size="24" />
       <strong>正在整理近期心理活动</strong>
     </section>
@@ -147,6 +169,11 @@ onMounted(load)
       <p>{{ error }}</p>
       <button type="button" @click="load">重新加载</button>
     </section>
+    <section v-else-if="!activities.length" class="campus-state" role="status">
+      <strong>暂时没有公开的心理活动</strong>
+      <p>可以先试试校园情景剧场，或稍后再来。</p>
+      <RouterLink to="/experience?visit=theatre">进入情景剧场 →</RouterLink>
+    </section>
     <section v-else-if="!visibleActivities.length" class="campus-state">
       <Icon name="search" :size="24" />
       <strong>没有找到匹配活动</strong>
@@ -155,7 +182,7 @@ onMounted(load)
     <template v-else>
       <section v-if="featured" class="featured-section">
         <RouterLink :to="`/p/${featured.slug}`" class="featured-event" :class="`tone-${coverTone(featured)}`">
-          <span class="featured-label">本周心晴推荐</span>
+          <span class="featured-label">{{ offline ? '本机预览' : '活动精选' }}</span>
           <div class="featured-copy">
             <em>{{ featured.activityType || '心理活动' }}</em>
             <h2>{{ featured.title }}</h2>
@@ -191,7 +218,9 @@ onMounted(load)
               <span class="campus-keeps">会留下：{{ keepsFor(item) }}</span>
               <footer>
                 <span><Icon name="clock" :size="12" />{{ updatedLabel(item.updatedAt) }}</span>
-                <button type="button" @click="copyLink(item.slug)"><Icon name="copy" :size="13" />分享</button>
+                <button v-if="!offline" type="button" :aria-label="`分享${item.title}`" @click="copyLink(item.slug)">
+                  <Icon name="copy" :size="13" />分享
+                </button>
               </footer>
             </div>
           </article>
@@ -1010,5 +1039,33 @@ onMounted(load)
   .campus-card-body {
     padding: 16px;
   }
+}
+.filter-feedback {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--ink-600);
+  font-size: 14px;
+}
+.filter-feedback button,
+.campus-state a {
+  border: 0;
+  background: var(--surface);
+  color: var(--primary);
+  border-radius: 12px;
+  padding: 10px 14px;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.campus-page :is(.campus-card-body, .featured-copy, .campus-types button) {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.campus-card-body footer button {
+  min-height: 44px;
+  font-size: 14px;
 }
 </style>

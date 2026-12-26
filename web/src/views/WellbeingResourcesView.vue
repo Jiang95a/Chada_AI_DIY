@@ -48,8 +48,8 @@ const contacts = [
 
 const journey = [
   { title: '心理活动报名', text: '从一场低压力活动开始', to: '/campus' },
-  { title: '心理知识科普', text: '先理解，再决定要不要参与', to: null },
-  { title: '匿名参与', text: '不需要留下姓名', to: null },
+  { title: '试用心晴工具', text: '整理今天的想法与感受', to: '/tools' },
+  { title: '先确认报名要求', text: '查看哪些信息可以不填', to: '/experience' },
   { title: '自愿参与，随时离开', text: '不分享也可以', to: null },
 ]
 </script>
@@ -62,6 +62,11 @@ const journey = [
       <p>这里提供参与校园心理活动的信息和求助方向，不做心理诊断，也不替代专业帮助。</p>
     </section>
 
+    <section class="emergency-strip" aria-label="紧急求助">
+      <Icon name="alert" :size="17" />
+      <p><strong>遇到立即危险？</strong>请联系身边可信任的人，拨打急救或报警电话，或前往医院急诊。</p>
+      <a href="tel:120">拨打 120 急救</a><a href="tel:110">拨打 110 报警</a>
+    </section>
     <section class="resources-collage" aria-label="校园心理资源">
       <div class="topic-grid">
         <article
@@ -95,7 +100,10 @@ const journey = [
           <div>
             <p v-for="contact in contacts" :key="contact.title">
               <Icon :name="contact.icon" :size="15" />
-              <span><b>{{ contact.title }}</b><small>{{ contact.text }}</small></span>
+              <span
+                ><b>{{ contact.title }}</b
+                ><small>{{ contact.text }}</small></span
+              >
             </p>
           </div>
         </article>
@@ -112,12 +120,6 @@ const journey = [
           <small>{{ step.text }}</small>
         </div>
       </div>
-    </section>
-
-    <section class="emergency-strip">
-      <Icon name="alert" :size="17" />
-      <p><strong>紧急危机：</strong>立刻联系身边可信任的人，拨打 <b>120 / 110</b>，或前往校医院、医院急诊。</p>
-      <RouterLink to="/help">查看求助方式 <Icon name="arrow-right" :size="13" /></RouterLink>
     </section>
 
     <p class="resource-note">平台边界：不做心理诊断，不输出风险等级；参与活动可以随时退出，不分享也可以。</p>
@@ -441,13 +443,13 @@ const journey = [
   display: flex;
   align-items: center;
   gap: 9px;
-  margin-top: 18px;
-  padding: 12px 14px;
+  margin: 0 0 22px;
+  padding: 14px 16px;
   border: 1px solid #e7d8c7;
   border-radius: 10px;
   color: #8a4d40;
   background: #fcf7ee;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.6;
 }
 
@@ -465,7 +467,12 @@ const journey = [
   align-items: center;
   gap: 4px;
   color: #8a4d40;
-  font-size: 11.5px;
+  background: white;
+  border: 1px solid #e7d8c7;
+  padding: 0 12px;
+  min-height: 44px;
+  border-radius: 12px;
+  font-size: 14px;
   font-weight: 700;
   text-decoration: none;
 }
@@ -535,7 +542,8 @@ const journey = [
   }
 
   .emergency-strip a {
-    margin-left: 26px;
+    flex: 1 1 auto;
+    justify-content: center;
   }
 }
 </style>

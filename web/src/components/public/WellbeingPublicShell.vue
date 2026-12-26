@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import { getAccessToken } from '@/services/http'
 import { usePreferences, type ThemePreference } from '@/composables/usePreferences'
 import { useToast } from '@/composables/useToast'
 
+const content = ref<HTMLElement>()
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
@@ -37,13 +38,13 @@ function cycleTheme(): void {
 
 <template>
   <div class="public-shell">
-    <a class="skip-content" href="#content">跳到正文</a>
+    <a class="skip-content" href="#content" @click.prevent="content?.focus()">跳到正文</a>
     <header class="public-nav">
       <RouterLink class="public-brand" to="/">
         <span><i /><b /></span>
         <div><strong>心屿同行</strong><small>校园心理社团服务平台</small></div>
       </RouterLink>
-      <nav>
+      <nav aria-label="公共主导航">
         <RouterLink to="/" :class="{ 'is-active': route.path === '/' }">首页</RouterLink>
         <RouterLink to="/campus" :class="{ 'is-active': route.path === '/campus' }">
           <Icon name="calendar" :size="14" />心理活动
@@ -78,7 +79,7 @@ function cycleTheme(): void {
       </div>
     </header>
 
-    <div id="content" tabindex="-1"><slot /></div>
+    <div ref="content" id="content" tabindex="-1"><slot /></div>
 
     <nav class="public-mobile-nav" aria-label="移动端公共导航">
       <RouterLink to="/" :class="{ 'is-active': route.path === '/' }"><Icon name="home" :size="17" />首页</RouterLink>
@@ -112,11 +113,16 @@ function cycleTheme(): void {
         <RouterLink to="/tools">心晴工具</RouterLink>
         <RouterLink to="/resources">心理资源</RouterLink>
         <RouterLink to="/about">关于心屿</RouterLink>
+        <RouterLink to="/experience">免登录体验</RouterLink>
         <RouterLink to="/help">使用帮助</RouterLink>
       </div>
       <div class="public-emergency">
         <Icon name="alert" :size="15" />
-        <span>如有立即危险，请联系身边可信任的人，并拨打 <strong>120 / 110</strong>。</span>
+        <span
+          >如有立即危险，请联系身边可信任的人，并拨打
+          <strong><a href="tel:120">120</a> / <a href="tel:110">110</a></strong
+          >。</span
+        >
       </div>
     </footer>
   </div>
@@ -508,6 +514,28 @@ function cycleTheme(): void {
   }
   .public-mobile-nav {
     bottom: max(9px, env(safe-area-inset-bottom));
+  }
+}
+.public-emergency a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (max-width: 360px) {
+  .public-nav {
+    padding-inline: 10px;
+  }
+  .public-brand {
+    gap: 5px;
+  }
+  .public-brand strong {
+    font-size: 16px;
+  }
+  .public-workspace {
+    padding-inline: 9px;
+  }
+  .public-nav-actions {
+    gap: 4px;
   }
 }
 </style>

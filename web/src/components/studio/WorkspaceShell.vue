@@ -22,6 +22,37 @@ const toast = useToast()
 const { selected: currentWorkspace } = useWorkspace()
 const { theme, setTheme } = usePreferences()
 const rootRef = ref<HTMLElement | null>(null)
+const contentRef = ref<HTMLElement>()
+const notificationState = ref<'loading' | 'error' | 'ready'>('loading')
+let trigger: HTMLElement | null = null
+function closeMenus(restore = false) {
+  showOrgMenu.value = showNotifications.value = showUserMenu.value = false
+  if (restore) trigger?.focus()
+  trigger = null
+}
+function toggleMenu(event: MouseEvent, menu: typeof showUserMenu) {
+  const opening = !menu.value
+  closeMenus()
+  if (!opening) return
+  trigger = event.currentTarget as HTMLElement
+  menu.value = true
+  void nextTick(() =>
+    rootRef.value
+      ?.querySelector<HTMLElement>(
+        '.workspace-popover a, .workspace-popover button:enabled, .workspace-popover [tabindex]'
+      )
+      ?.focus()
+  )
+}
+function toggleOrg(event: MouseEvent) {
+  toggleMenu(event, showOrgMenu)
+}
+function toggleUser(event: MouseEvent) {
+  toggleMenu(event, showUserMenu)
+}
+function toggleNotifications(event: MouseEvent) {
+  toggleMenu(event, showNotifications)
+}
 const searchRef = ref<HTMLInputElement | null>(null)
 const searchText = ref('')
 const showOrgMenu = ref(false)
@@ -43,9 +74,7 @@ const themeOptions: Array<{ value: ThemePreference; label: string }> = [
   { value: 'butter', label: '奶油黄' },
   { value: 'sky', label: '晴空蓝' },
 ]
-const themeLabel = computed(
-  () => themeOptions.find((item) => item.value === theme.value)?.label ?? '鼠尾草绿'
-)
+const themeLabel = computed(() => themeOptions.find((item) => item.value === theme.value)?.label ?? '鼠尾草绿')
 
 const operationNavItems = [
   { href: '/projects', label: '运营概览', icon: 'home' },
@@ -85,7 +114,7 @@ const pageTitle = computed(() => {
   return '心屿工作台'
 })
 
-const displayName = computed(() => auth.user?.displayName || 'Huiyi')
+const displayName = computed(() => auth.user?.displayName || '我的账号')
 const avatarText = computed(() => displayName.value.slice(0, 1).toUpperCase())
 
 async function signOut(): Promise<void> {
@@ -96,11 +125,13 @@ async function signOut(): Promise<void> {
 
 async function loadNotifications(): Promise<void> {
   try {
+    notificationState.value = 'loading'
     const data = await listNotifications()
+    notificationState.value = 'ready'
     notifications.value = data.items
     unreadNotificationCount.value = data.unread
   } catch {
-    // 未登录或网络异常时通知静默为空。
+    notificationState.value = 'error'
   }
 }
 
@@ -149,6 +180,7 @@ function submitSearch(): void {
 function clearSearch(): void {
   searchText.value = ''
   syncSearch()
+  searchRef.value?.focus()
 }
 
 async function openNotification(id: string): Promise<void> {
@@ -176,20 +208,34 @@ async function markAllNotificationsRead(): Promise<void> {
   }
 }
 
-function onDocumentClick(event: MouseEvent): void {
-  if (!rootRef.value?.contains(event.target as Node)) {
-    showOrgMenu.value = false
-    showNotifications.value = false
-    showUserMenu.value = false
-  }
+function onDocumentClick(event: Event): void {
+  if (!trigger || !(event.target instanceof Node)) return
+  if (trigger.contains(event.target) || rootRef.value?.querySelector('.workspace-popover')?.contains(event.target))
+    return
+  closeMenus()
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+  if (event.defaultPrevented || event.isComposing) return
+  if (event.key === 'Escape' && trigger) {
     event.preventDefault()
-    void nextTick(() => searchRef.value?.focus())
+    closeMenus(true)
+  } else if (
+    (event.ctrlKey || event.metaKey) &&
+    event.key.toLowerCase() === 'k' &&
+    !document.querySelector('[aria-modal="true"]')
+  ) {
+    event.preventDefault()
+    closeMenus()
+    searchRef.value?.focus()
+    searchRef.value?.select()
   }
 }
+
+watch(
+  () => route.path,
+  () => closeMenus()
+)
 
 function cycleTheme(): void {
   const index = themeOptions.findIndex((item) => item.value === theme.value)
@@ -201,18 +247,21 @@ function cycleTheme(): void {
 
 onMounted(() => {
   document.addEventListener('mousedown', onDocumentClick)
+  document.addEventListener('focusin', onDocumentClick)
   window.addEventListener('keydown', onKeydown)
   void loadNotifications()
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('mousedown', onDocumentClick)
+  document.removeEventListener('focusin', onDocumentClick)
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
 
 <template>
   <div ref="rootRef" class="workspace-layout studio-workspace">
+    <a class="workspace-skip" href="#workspace-body" @click.prevent="contentRef?.focus()">跳到工作区正文</a>
     <aside class="workspace-sidebar">
       <RouterLink class="workspace-brand" to="/" aria-label="返回心屿同行首页">
         <span class="workspace-brand-mark"><span /><span /></span>
@@ -223,12 +272,7 @@ onBeforeUnmount(() => {
       </RouterLink>
 
       <div class="workspace-popover-anchor workspace-org-anchor">
-        <button
-          class="workspace-org-card"
-          type="button"
-          :aria-expanded="showOrgMenu"
-          @click="showOrgMenu = !showOrgMenu"
-        >
+        <button class="workspace-org-card" type="button" :aria-expanded="showOrgMenu" @click="toggleOrg">
           <span class="workspace-org-avatar">{{ workspaceAvatar }}</span>
           <span>
             <strong>{{ workspaceName }}</strong>
@@ -292,7 +336,7 @@ onBeforeUnmount(() => {
           <Icon name="help" :size="17" />
           <span>帮助与反馈</span>
         </RouterLink>
-        <button class="workspace-profile" type="button" @click="showUserMenu = !showUserMenu">
+        <button class="workspace-profile" type="button" :aria-expanded="showUserMenu" @click="toggleUser">
           <span class="workspace-profile-avatar">{{ avatarText }}</span>
           <span>
             <strong>{{ displayName }}</strong>
@@ -319,7 +363,9 @@ onBeforeUnmount(() => {
               aria-label="搜索项目"
               placeholder="搜索心晴活动..."
               @input="syncSearch"
-              @keydown.enter.prevent="submitSearch"
+              aria-keyshortcuts="Control+k Meta+k"
+              @keydown.esc.prevent="clearSearch"
+              @keydown.enter="!$event.isComposing && submitSearch()"
             />
             <button
               v-if="searchText"
@@ -347,7 +393,7 @@ onBeforeUnmount(() => {
               type="button"
               aria-label="通知"
               :aria-expanded="showNotifications"
-              @click="showNotifications = !showNotifications"
+              @click="toggleNotifications"
             >
               <Icon name="bell" :size="17" />
               <span v-if="unreadNotificationCount" class="workspace-notification-dot" />
@@ -355,31 +401,46 @@ onBeforeUnmount(() => {
             <div v-if="showNotifications" class="workspace-popover workspace-notification-menu">
               <div class="workspace-popover-heading">
                 <strong>通知</strong>
-                <span>{{ unreadNotificationCount }} 条未读</span>
+                <span v-if="notificationState === 'ready'">{{ unreadNotificationCount }} 条未读</span>
               </div>
-              <button
-                v-for="item in notifications"
-                :key="item.id"
-                type="button"
-                :class="{ 'is-unread': !item.read }"
-                @click="openNotification(item.id)"
+              <div
+                v-if="notificationState !== 'ready' || !notifications.length"
+                role="status"
+                class="notification-state"
+                tabindex="-1"
               >
-                <span class="workspace-notification-icon"><Icon name="bell" :size="14" /></span>
-                <span
-                  ><strong>{{ item.title }}</strong
-                  ><small>{{ item.body }}</small
-                  ><em>{{ notificationTime(item.createdAt) }}</em></span
+                <template v-if="notificationState === 'error'"
+                  >通知暂时无法读取。<button type="button" @click="loadNotifications">重新加载</button></template
                 >
-              </button>
-              <button
-                class="workspace-menu-footer"
-                type="button"
-                :disabled="unreadNotificationCount === 0"
-                @click="markAllNotificationsRead"
-              >
-                <Icon name="check" :size="14" />
-                {{ unreadNotificationCount ? '全部标为已读' : '全部已读' }}
-              </button>
+                <template v-else>{{
+                  notificationState === 'loading' ? '正在读取通知…' : '暂无通知。新的活动消息会出现在这里。'
+                }}</template>
+              </div>
+              <template v-else>
+                <button
+                  v-for="item in notifications"
+                  :key="item.id"
+                  type="button"
+                  :class="{ 'is-unread': !item.read }"
+                  @click="openNotification(item.id)"
+                >
+                  <span class="workspace-notification-icon"><Icon name="bell" :size="14" /></span>
+                  <span
+                    ><strong>{{ item.title }}</strong
+                    ><small>{{ item.body }}</small
+                    ><em>{{ notificationTime(item.createdAt) }}</em></span
+                  >
+                </button>
+                <button
+                  class="workspace-menu-footer"
+                  type="button"
+                  :disabled="unreadNotificationCount === 0"
+                  @click="markAllNotificationsRead"
+                >
+                  <Icon name="check" :size="14" />
+                  {{ unreadNotificationCount ? '全部标为已读' : '全部已读' }}
+                </button>
+              </template>
             </div>
           </div>
           <div class="workspace-popover-anchor">
@@ -388,7 +449,7 @@ onBeforeUnmount(() => {
               type="button"
               aria-label="账号菜单"
               :aria-expanded="showUserMenu"
-              @click="showUserMenu = !showUserMenu"
+              @click="toggleUser"
             >
               {{ avatarText }}
             </button>
@@ -397,7 +458,7 @@ onBeforeUnmount(() => {
                 <span class="workspace-profile-avatar">{{ avatarText }}</span>
                 <span
                   ><strong>{{ displayName }}</strong
-                  ><small>{{ auth.user?.email || 'huiyi11111 · 心晴运营员' }}</small></span
+                  ><small>{{ auth.user?.email || '心晴运营员' }}</small></span
                 >
               </div>
               <RouterLink to="/profile" @click="showUserMenu = false"
@@ -414,12 +475,78 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </header>
-      <div class="workspace-content"><slot /></div>
+      <div id="workspace-body" ref="contentRef" tabindex="-1" class="workspace-content"><slot /></div>
     </div>
   </div>
 </template>
 
 <style scoped>
+.workspace-skip {
+  position: fixed;
+  top: -100px;
+  left: 14px;
+  padding: 12px;
+  background: var(--surface);
+  z-index: 200;
+}
+.workspace-skip:focus {
+  top: 12px;
+}
+.notification-state {
+  padding: 16px;
+  font-size: 14px;
+  color: var(--ink-600);
+  line-height: 1.65;
+}
+.workspace-popover {
+  max-height: min(66dvh, 480px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.workspace-popover
+  :is(.workspace-identity strong, .workspace-identity small, .workspace-role-note span, .workspace-role-note p) {
+  font-size: 13px;
+}
+@media (max-width: 980px) {
+  .workspace-topbar {
+    height: auto;
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .workspace-topbar .workspace-actions {
+    width: 100%;
+    min-width: 0;
+    gap: 6px;
+  }
+  .workspace-topbar .workspace-search {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    height: 44px;
+  }
+  .workspace-search input {
+    min-width: 0;
+    font-size: 16px;
+  }
+  .workspace-search kbd {
+    display: none;
+  }
+  .workspace-actions .workspace-popover {
+    max-width: calc(100vw - 32px);
+  }
+  .workspace-actions .workspace-notification-menu {
+    right: -46px;
+  }
+  .workspace-actions :is(.workspace-top-avatar, .app-icon-button) {
+    width: 40px;
+    height: 40px;
+  }
+  .workspace-breadcrumb {
+    display: none;
+  }
+}
+
 .workspace-notification-menu > button.is-unread {
   background: var(--brand-50);
 }

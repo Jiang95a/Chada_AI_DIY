@@ -45,7 +45,6 @@ const energyCards: EnergyCard[] = [
 const energyReasons = ['怕别人失望', '不做会出事', '我自己想做', '只是习惯了']
 
 const activeTool = ref<ToolName>('energy')
-const leaving = ref(false)
 const entrance = ref(false)
 const clearing = ref(false)
 const toastVisible = ref(false)
@@ -120,13 +119,17 @@ function triggerEntrance(): void {
 }
 
 function switchTool(name: ToolName): void {
-  if (name === activeTool.value || leaving.value) return
-  leaving.value = true
-  window.setTimeout(() => {
-    activeTool.value = name
-    leaving.value = false
-    triggerEntrance()
-  }, 160)
+  if (name === activeTool.value) return
+  activeTool.value = name
+  triggerEntrance()
+}
+
+function onTabKey(event: KeyboardEvent) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  event.preventDefault()
+  const name = event.key === 'Home' ? 'energy' : event.key === 'End' ? 'thought' : activeTool.value === 'energy' ? 'thought' : 'energy'
+  switchTool(name)
+  document.getElementById(`tools-${name}-tab`)?.focus()
 }
 
 function addTrace(record: ToolRecord): void {
@@ -151,6 +154,7 @@ function setTargetReceiving(): void {
 }
 
 function flyToTrace(button: HTMLElement, record: ToolRecord): void {
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
   const source = button.getBoundingClientRect()
   const target = traceTarget.value?.getBoundingClientRect()
   const fallback = traceRail.value?.querySelector('.rail-head')?.getBoundingClientRect()
@@ -258,13 +262,14 @@ function splitEnergy(): void {
   if (!focusCard.value) return
   splitContext.value = focusCard.value.title
   switchTool('thought')
+  void nextTick(() => document.querySelector<HTMLTextAreaElement>('#panel-thought textarea')?.focus())
   showToast('把这张牌拆到三栏里')
 }
 
 function saveThought(event: MouseEvent): void {
   const button = event.currentTarget
   if (!(button instanceof HTMLElement)) return
-  const hasContent = Boolean(thought.fact || thought.thought || thought.feeling)
+  const hasContent = [thought.fact,thought.thought,thought.feeling].some(value=>value.trim())
   if (!hasContent) {
     showToast('先写一点，再保存')
     document.querySelector<HTMLTextAreaElement>('#panel-thought textarea')?.focus()
@@ -319,7 +324,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="tools-page">
+  <main class="tools-page">
     <div class="page">
       <section class="intro">
         <p class="eyebrow">TOOLS FOR THINKING</p>
@@ -330,7 +335,7 @@ onBeforeUnmount(() => {
         <label v-if="entryToken && traceKey" class="sync-choice">
           <input v-model="syncOnce" type="checkbox" /> 下次保存时，仅同步工具名称和时间到我的账号
         </label>
-        <div class="tool-switch" role="tablist" aria-label="选择工具">
+        <div class="tool-switch" role="tablist" aria-label="选择工具" @keydown="onTabKey">
           <button
             id="tools-energy-tab"
             class="tool-tab"
@@ -338,6 +343,7 @@ onBeforeUnmount(() => {
             type="button"
             role="tab"
             :aria-selected="activeTool === 'energy'"
+            :tabindex="activeTool === 'energy' ? 0 : -1"
             aria-controls="panel-energy"
             @click="switchTool('energy')"
           >
@@ -352,6 +358,7 @@ onBeforeUnmount(() => {
             type="button"
             role="tab"
             :aria-selected="activeTool === 'thought'"
+            :tabindex="activeTool === 'thought' ? 0 : -1"
             aria-controls="panel-thought"
             @click="switchTool('thought')"
           >
@@ -370,7 +377,6 @@ onBeforeUnmount(() => {
             class="tool-panel"
             :class="{
               'is-active': activeTool === 'energy',
-              'is-leaving': leaving && activeTool === 'energy',
               'is-entering': entrance,
             }"
             role="tabpanel"
@@ -385,7 +391,7 @@ onBeforeUnmount(() => {
             </header>
             <p class="panel-intro">吃饭睡觉已经占掉 2 格。剩下的 3 格，看看今天真正要花在哪里。</p>
 
-            <div class="energy-meter">
+            <div class="energy-meter" role="status">
               <div class="energy-pips" aria-hidden="true">
                 <i v-for="n in 5" :key="n" :class="{ 'is-filled': n <= usedEnergy }"></i>
               </div>
@@ -460,6 +466,7 @@ onBeforeUnmount(() => {
                       :key="card.id"
                       type="button"
                       :class="{ 'is-active': energyFocus === card.id }"
+                      :aria-pressed="energyFocus === card.id"
                       :data-focus="card.id"
                       @click="chooseFocus(card)"
                     >
@@ -501,7 +508,6 @@ onBeforeUnmount(() => {
             class="tool-panel"
             :class="{
               'is-active': activeTool === 'thought',
-              'is-leaving': leaving && activeTool === 'thought',
               'is-clearing': clearing,
               'is-entering': entrance,
             }"
@@ -598,7 +604,7 @@ onBeforeUnmount(() => {
             <span class="target-mark"><i></i><i></i></span>
           </div>
           <div class="trace-list">
-            <p v-if="!traces.length" class="trace-empty">还没有记录。<br />先写下一点，再回来看看。</p>
+            <p v-if="!traces.length" class="trace-empty">本机还没有记录。<br />完成一次取舍或三栏拆解后，点击保存即可在这里回看。</p>
             <article v-for="(record, index) in traces" :key="`${record.time}-${index}`" class="trace-entry">
               <header><span>{{ record.type }}</span><time>{{ record.time }}</time></header>
               <strong>{{ record.title }}</strong>
@@ -610,7 +616,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <div class="toast" :class="{ 'is-visible': toastVisible }" role="status" aria-live="polite">{{ toastMessage }}</div>
-  </div>
+  </main>
 </template>
 
 <style scoped>

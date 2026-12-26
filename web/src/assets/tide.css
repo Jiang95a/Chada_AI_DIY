@@ -627,3 +627,68 @@
     padding: 26px 20px;
   }
 }
+
+/* Shared chrome only: editor canvases and published documents own their controls. */
+#app
+  :is(
+    .public-nav,
+    .public-mobile-nav,
+    .public-footer,
+    .studio-workspace > .workspace-sidebar,
+    .studio-workspace > .workspace-main > .workspace-topbar,
+    .public-shell :is(.campus-page, .resources-page, .tools-page)
+  )
+  :is(a, button, input, textarea, select):focus-visible {
+  outline: 3px solid var(--brand-700);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--surface);
+  scroll-margin-block: 92px;
+}
+#app
+  .public-shell
+  :is(.campus-page, .resources-page, .tools-page)
+  :is(.campus-state, .trace-empty, .resource-note, .topic-text, .panel-note, .action-hint, .rail-foot) {
+  font-size: 14px;
+  line-height: 1.75;
+}
+#app .public-shell .tools-page :is(.tool-panel, .trace-rail) {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  min-width: 0;
+  background: var(--surface);
+}
+#app .public-shell .tools-page :is(.trace-entry, .tray-chip, .focus-box) {
+  overflow-wrap: anywhere;
+}
+#app .public-shell .tools-page :is(.btn, .focus-list button) {
+  min-height: 44px;
+}
+#app .public-shell .campus-page .campus-search input {
+  min-width: 0;
+  width: 100%;
+}
+@media (max-width: 820px) {
+  #app .public-shell .campus-page :is(.campus-search, .campus-types) {
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  #app .public-shell .campus-page .campus-types button {
+    max-width: 100%;
+    white-space: normal;
+  }
+  #app .public-shell :is(.campus-page, .tools-page) :is(input[type='search'], textarea) {
+    font-size: 16px;
+  }
+  #app .public-shell .tools-page .toast {
+    bottom: calc(88px + env(safe-area-inset-bottom));
+    max-width: calc(100vw - 32px);
+    white-space: normal;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app .public-shell :is(.campus-page, .resources-page, .tools-page) * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
