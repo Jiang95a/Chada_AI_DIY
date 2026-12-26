@@ -14,7 +14,7 @@ export function useCanvasFlow() {
   const pending = ref(false)
   const failed = ref(false)
   const title = ref('')
-  const blocked = computed(() => hasCareWords(brief.value) || hasCareWords(title.value))
+  const blocked = computed(() => hasCareWords(brief.value) || hasCareWords(title.value) || hasCareWords(context.value))
   const before = computed(() => original.value && assess(original.value.pages))
   const proposed = computed(() => {
     const doc = original.value
@@ -45,16 +45,34 @@ export function useCanvasFlow() {
   )
   watch(title, clearRun, { flush: 'sync' })
   onScopeDispose(invalidateReview)
+  const context = ref('')
+  watch(
+    context,
+    () => {
+      clearRun()
+      plan.value = undefined
+      title.value = ''
+    },
+    { flush: 'sync' }
+  )
+  function replace(doc: Doc, scene: string, reason: string, confirmed = false) {
+    clearRun()
+    title.value = doc.title
+    plan.value = { doc, scene, reason }
+    original.value = doc
+    accepted.value = confirmed
+  }
   function run() {
     clearRun()
     if (blocked.value || !brief.value.trim()) return
     if (!plan.value) {
-      plan.value = localDoc(brief.value.trim())
+      plan.value = localDoc([brief.value.trim(), context.value].filter(Boolean).join('，'))
       title.value = plan.value.doc.title
     }
     if (!title.value.trim()) return
     const copy: Doc = JSON.parse(JSON.stringify(plan.value.doc))
-    original.value = personalizeDoc(copy, title.value, copy.meta.org)
+    original.value = copy.title === title.value.trim() ? copy : personalizeDoc(copy, title.value, copy.meta.org)
+    plan.value = { ...plan.value, doc: original.value }
   }
   async function review() {
     if (!result.value || pending.value) return
@@ -79,6 +97,8 @@ export function useCanvasFlow() {
   run()
   return {
     brief,
+    context,
+    replace,
     title,
     plan,
     blocked,

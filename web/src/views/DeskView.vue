@@ -5,6 +5,27 @@ import { useAuthStore } from '@/stores/auth'
 import OrganizerBenchmark from '@/components/studio/OrganizerBenchmark.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useSouvenirs } from '@/services/souvenirs'
+import { listBoards, deleteBoard, type BoardRecord } from '@/services/studioVault'
+const files = ref<BoardRecord[]>([])
+const diskError = ref('')
+function reload() {
+  diskError.value = ''
+  files.value = []
+  try {
+    files.value = listBoards(auth.user?.id ?? '')
+  } catch {
+    diskError.value = '本机目录不可用，请检查浏览器存储。'
+  }
+}
+function discard(file: BoardRecord) {
+  if (!auth.user?.id || !window.confirm(`删除本机画布「${file.name}」？已创建的活动项目不受影响。`)) return
+  try {
+    deleteBoard(auth.user.id, file)
+    reload()
+  } catch {
+    diskError.value = '目录已更新，请重新读取后再试。'
+  }
+}
 const auth = useAuthStore(),
   projects = useProjectStore(),
   { items } = useSouvenirs()
@@ -70,6 +91,7 @@ watch(
   () => auth.user?.id,
   (id) => {
     query.value = ''
+    reload()
     if (id) void projects.loadProjects()
   },
   { immediate: true }
@@ -144,6 +166,9 @@ watch(
                 ><strong>{{ name }} ↗</strong><span>{{ note }}</span></RouterLink
               >
             </div>
+            <RouterLink class="row" v-if="signedIn && files[0]" :to="{ path: '/canvas', query: { board: files[0].id } }"
+              >继续编辑 · {{ files[0].name }} ↗</RouterLink
+            >
             <p v-if="!signedIn">画布、模板和项目管理需要登录。印刷与沙盘免登录。</p>
             <RouterLink class="link" to="/projects/new">新建活动 →</RouterLink></template
           >
@@ -169,8 +194,20 @@ watch(
             ><p v-if="projects.remoteError">
               云端不可用，以下为本机缓存或示例。<button @click="projects.loadProjects()">再试一次</button>
             </p>
-            <template v-if="w.id === 1"
-              ><input v-model="query" placeholder="按活动名称搜索" aria-label="搜索项目" /><RouterLink
+            <template v-if="w.id === 1">
+              <h2>本机画布 · {{ files.length }}</h2>
+              <button @click="reload">刷新目录</button>
+              <p v-if="diskError" role="alert">{{ diskError }}</p>
+              <p v-else-if="!files.length">在画布编辑后，存档会出现在这里。</p>
+              <div v-for="f in files" :key="f.id" class="row">
+                <RouterLink :to="{ path: '/canvas', query: { board: f.id } }"
+                  >{{ f.name }} ↗<small style="display: block">{{
+                    new Date(f.at).toLocaleString('zh-CN')
+                  }}</small></RouterLink
+                ><button :aria-label="'删除本机画布 ' + f.name" @click="discard(f)">删除</button>
+              </div>
+              <h2>活动项目</h2>
+              <input v-model="query" placeholder="按活动名称搜索" aria-label="搜索项目" /><RouterLink
                 class="row"
                 v-for="p in results"
                 :key="p.id"

@@ -5,7 +5,11 @@ import CanvasStage from '@/components/studio/CanvasStage.vue'
 import BlockView from '@/components/editor/BlockView.vue'
 import { themeCssVars } from '@/utils/theme'
 import { metaOf } from '@/data/blockCatalog'
-import { useCanvasFlow } from '@/services/canvasFlow'
+import { useStudioSession } from '@/services/studioSession'
+import CopyLab from '@/components/studio/CopyLab.vue'
+import { assess } from '@/services/rehearsal'
+import type { Doc } from '@/types/editor'
+import { onMounted } from 'vue'
 import { DOMAINS } from '@/services/creationScenes'
 import { roles } from '@/services/rehearsal'
 import { useProjectStore, isLocalDraft } from '@/stores/projects'
@@ -27,8 +31,81 @@ const {
   report,
   run,
   review,
-  toggleDecision,
-} = useCanvasFlow()
+  decision: toggleDecision,
+  graph,
+  info,
+  dirty,
+  source,
+  aiBusy,
+  fileRef,
+  proposal,
+  history,
+  cursor,
+  note,
+  step,
+  save,
+  edit,
+  acceptAI,
+  generate,
+  cancel,
+  download,
+  upload,
+  context,
+} = useStudioSession()
+const inspecting = ref(-1)
+const snapshot = computed(() => history.value[inspecting.value]?.file)
+function inspectVersion() {
+  if (!snapshot.value) return
+  step(inspecting.value)
+  closePanel()
+}
+function showDelta(doc: Doc | null | undefined) {
+  if (!doc) return '待规划'
+  return `${doc.pages.length} 页 · ${doc.pages.reduce((n, p) => n + p.blocks.length, 0)} 个组件 · ${assess(doc.pages).count}/4 路径通过`
+}
+const modal = ref<'history' | 'generate' | 'copy' | ''>('')
+const dialog = ref<HTMLDialogElement>()
+const filePicker = ref<HTMLInputElement>()
+const savingFile = ref(false)
+const locked = computed(() => saving.value || savingFile.value)
+function openPanel(mode: 'history' | 'generate') {
+  inspecting.value = -1
+  modal.value = mode
+  if (dialog.value?.showModal) dialog.value.showModal()
+  else if (dialog.value) dialog.value.open = true
+}
+function closePanel() {
+  if (dialog.value?.close) dialog.value.close()
+  else if (dialog.value) dialog.value.open = false
+  modal.value = ''
+}
+function pick(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  savingFile.value = true
+  void upload(file).finally(() => (savingFile.value = false))
+}
+function applyCopy(doc: Doc, label: string) {
+  edit(doc, label)
+  modal.value = ''
+}
+function shortcuts(e: KeyboardEvent) {
+  if (locked.value || modal.value || e.isComposing || !(e.ctrlKey || e.metaKey)) return
+  if (e.key.toLowerCase() === 's') {
+    e.preventDefault()
+    save()
+    return
+  }
+  if ((e.target as Element)?.closest?.('input,textarea,[contenteditable]')) return
+  if (e.key.toLowerCase() === 'z') {
+    e.preventDefault()
+    step(cursor.value + (e.shiftKey ? 1 : -1))
+  }
+}
+onMounted(() => window.addEventListener('keydown', shortcuts))
+onBeforeUnmount(() => window.removeEventListener('keydown', shortcuts))
 const pageIndex = ref(0)
 const page = computed(() => current.value?.pages[pageIndex.value])
 const saving = ref(false)
@@ -58,7 +135,16 @@ const canRun = computed(
   () => !saving.value && !blocked.value && !!brief.value.trim() && (!plan.value || !!title.value.trim())
 )
 async function create() {
-  if (saving.value || !accepted.value || !current.value || !plan.value || blocked.value) return
+  if (
+    locked.value ||
+    aiBusy.value ||
+    pending.value ||
+    !accepted.value ||
+    !current.value ||
+    !plan.value ||
+    blocked.value
+  )
+    return
   saving.value = true
   error.value = ''
   try {
@@ -74,7 +160,9 @@ async function create() {
       created.value = project.id
       if (isLocalDraft(project)) pushToast('网络不可用，已创建本机离线草稿', 'warn')
     }
-    if (await router.push(`/editor/${created.value}`)) error.value = '已创建草稿，请重试打开。'
+    if (dirty.value || !fileRef.value) save()
+    const back = fileRef.value && !dirty.value ? '?board=' + encodeURIComponent(fileRef.value.id) : ''
+    if (await router.push(`/editor/${created.value}${back}`)) error.value = '已创建草稿，请重试打开。'
   } catch {
     error.value = created.value ? '已创建草稿，请重试打开。' : '创建失败，请检查登录状态后重试。'
   } finally {
@@ -103,11 +191,30 @@ async function create() {
         </div>
       </div>
       <span class="summary" aria-live="polite">{{
-        pending ? 'AI 复核中' : report ? 'AI 已返回建议' : '本地规划 · 不自动调用 AI'
+        pending
+          ? 'AI 复核中'
+          : report
+            ? 'AI 已返回建议'
+            : source + ' · ' + (dirty ? '未保存' : fileRef ? '本机已存' : '新画布')
       }}</span>
       <RouterLink to="/projects">我的项目 ↗</RouterLink>
     </nav>
-    <CanvasStage :states="states">
+    <div class="studio-tools" role="toolbar" aria-label="画布工具">
+      <button :disabled="locked" @click="save()">保存</button>
+      <button :disabled="locked" @click="save(true)">另存副本</button>
+      <button :disabled="locked" @click="filePicker?.click()">导入</button>
+      <input ref="filePicker" type="file" hidden accept=".json,application/json" @change="pick" />
+      <button :disabled="locked" @click="download">导出</button>
+      <button :disabled="locked || (cursor <= 0 && !dirty)" @click="step(cursor - 1)">↶ 撤销</button>
+      <button :disabled="locked || cursor >= history.length - 1" @click="step(cursor + 1)">↷ 重做</button>
+      <button :disabled="locked" @click="openPanel('history')">版本 {{ history.length }}</button>
+      <button class="accent" :disabled="locked || blocked || !brief.trim()" @click="openPanel('generate')">
+        ✦ AI 整案
+      </button>
+      <button :disabled="locked || !current || blocked" @click="modal = 'copy'">局部改写</button>
+    </div>
+    <div class="notice" role="status" v-if="info">{{ info }}</div>
+    <CanvasStage v-model:graph="graph" :states="states">
       <template #0>
         <div class="choices">
           <button
@@ -129,12 +236,16 @@ async function create() {
         />
         <small v-if="blocked" role="alert">已暂停。若有即时危险，请联系当地急救或可信任的人。</small>
         <small v-else>只写公开活动信息，勿填个人经历或联系方式。</small>
+        <details v-if="context">
+          <summary>已接入 {{ context.length }} 字创作要求</summary>
+          <p>{{ context }}</p>
+        </details>
         <button class="action primary" :disabled="!canRun" @click="run">▷　运行本地规划与沙盘</button>
       </template>
       <template #1>
         <template v-if="plan">
           <input v-model="title" aria-label="活动标题" placeholder="填写活动标题" maxlength="40" :disabled="saving" />
-          <small>本地模板 · {{ plan.scene }}　/　{{ plan.doc.pages.length }} 页</small>
+          <small>{{ source }} · {{ plan.scene }}　/　{{ plan.doc.pages.length }} 页</small>
           <button
             v-for="(p, i) in plan.doc.pages"
             :key="p.id"
@@ -237,7 +348,7 @@ async function create() {
             {{ accepted ? '撤销采纳' : before.edits.length ? '采纳修改并复测' : '采纳当前方案' }}
           </button>
           <small>创建时保存活动文档到项目，不含复核对话。不会发布。</small>
-          <button class="action primary" :disabled="!accepted || saving" @click="create">
+          <button class="action primary" :disabled="!accepted || locked || aiBusy || pending" @click="create">
             {{ saving ? '正在创建…' : created ? '打开已有草稿' : '创建项目并进入编辑器 →' }}
           </button>
           <small v-if="error" role="alert">{{ error }}</small>
@@ -245,6 +356,103 @@ async function create() {
         <p v-else>运行本地沙盘后，由你决定是否采纳方案。</p>
       </template>
     </CanvasStage>
+    <CopyLab
+      v-if="modal === 'copy' && current"
+      :doc="current"
+      :context="context"
+      :locked="locked"
+      @apply="applyCopy"
+      @close="modal = ''"
+    />
+    <dialog ref="dialog" class="studio-dialog" aria-label="画布操作" @cancel="modal = ''">
+      <button class="dismiss" @click="closePanel">关闭 ×</button>
+      <template v-if="modal === 'history'">
+        <h2>创作版本</h2>
+        <p>本次打开期间保留最近 16 个版本。恢复后可重做，另存为副本可保留分支。</p>
+        <button @click="note('手动快照')">＋ 记录当前版本</button>
+        <button
+          class="version"
+          v-for="(s, i) in history"
+          :key="i"
+          :aria-pressed="i === inspecting"
+          @click="inspecting = i"
+        >
+          {{ i === cursor ? '当前 · ' : '' }}{{ i + 1 }}　{{ s.label }} · {{ s.file.title || '待规划' }} ·
+          {{ new Date(s.time).toLocaleTimeString() }}
+        </button>
+        <template v-if="snapshot"
+          ><div class="diff">
+            <div>
+              <b>当前</b>
+              <h3>{{ title }}</h3>
+              <p>{{ showDelta(current) }}</p>
+              <p>{{ brief }}</p>
+            </div>
+            <div>
+              <b>所选版本</b>
+              <h3>{{ snapshot.title }}</h3>
+              <p>{{ showDelta(snapshot.doc) }}</p>
+              <p>{{ snapshot.brief }}</p>
+            </div>
+          </div>
+          <button @click="inspectVersion">恢复此版</button></template
+        >
+      </template>
+      <template v-if="modal === 'generate'">
+        <h2>AI 整案规划</h2>
+        <p>只发送下列需求和已连接的创作要求。不会上传已有页面、票根或报名数据。可能产生模型费用。</p>
+        <pre
+          >{{ brief }}
+{{ context }}</pre>
+        <button v-if="aiBusy" @click="cancel">忽略本次结果</button>
+        <button v-else @click="generate">{{ proposal ? '再生成一版' : '确认发送并生成' }}</button>
+        <p role="status">{{ info }}</p>
+        <template v-if="proposal"
+          ><small>{{ proposal.summary }}</small>
+          <div class="diff">
+            <div v-for="(d, i) in [current, proposal.doc]" :key="i">
+              <b>{{ i ? '候选方案' : '原方案' }}</b
+              ><template v-if="d"
+                ><h3>{{ d.title }}</h3>
+                <p>{{ assess(d.pages).count }} / 4 条报名路径通过</p>
+                <details v-for="p in d.pages" :key="p.id">
+                  <summary>{{ p.name }} · {{ p.blocks.length }} 个组件</summary>
+                  <p v-for="b in p.blocks" :key="b.id">
+                    {{ metaOf(b.type).label }}　{{
+                      b.props.title ||
+                      b.props.text ||
+                      b.props.question ||
+                      b.props.fields?.map?.((f: any) => f.label).join('、')
+                    }}
+                  </p>
+                </details></template
+              >
+              <p v-else>暂未规划</p>
+            </div>
+          </div>
+          <button
+            @click="
+              () => {
+                acceptAI()
+                closePanel()
+              }
+            "
+          >
+            采用候选并重新预演
+          </button>
+          <button
+            @click="
+              () => {
+                cancel()
+                closePanel()
+              }
+            "
+          >
+            丢弃候选
+          </button>
+        </template>
+      </template>
+    </dialog>
   </main>
 </template>
 <style scoped>
@@ -456,6 +664,114 @@ select {
 @media (max-width: 370px) {
   .brand svg {
     display: none;
+  }
+}
+.studio-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 7px 14px;
+  background: #091b2d;
+  flex-shrink: 0;
+}
+.studio-tools button,
+.studio-dialog button {
+  cursor: pointer;
+  border: 1px solid #ffffff24;
+  border-radius: 8px;
+  background: #1c3651;
+  color: #fff2d8;
+  padding: 8px 12px;
+  font: inherit;
+  white-space: nowrap;
+}
+.studio-tools button:hover,
+.studio-tools .accent,
+.studio-dialog button[aria-pressed='true'] {
+  background: #ffac80;
+  color: #14243d;
+}
+.notice {
+  font-size: 13px;
+  color: #fff1cd;
+  padding: 5px 16px;
+}
+.studio-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(94vw, 760px);
+  max-height: 85dvh;
+  padding: 24px;
+  border: 0;
+  border-radius: 18px;
+  background: #fffaed;
+  color: #152946;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.studio-dialog::backdrop {
+  background: #051628b8;
+}
+.studio-dialog h2 {
+  margin: 0 0 18px;
+}
+.studio-dialog p {
+  margin: 10px 0;
+}
+.studio-dialog pre {
+  white-space: pre-wrap;
+  background: #f5e9d6;
+  padding: 15px;
+}
+.dismiss {
+  float: right;
+}
+.version {
+  display: block;
+  width: 100%;
+  margin-top: 9px;
+  text-align: left;
+  white-space: normal !important;
+}
+.diff {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 14px 0;
+}
+.diff > div {
+  background: #f4eada;
+  padding: 14px;
+  border-radius: 10px;
+  min-width: 0;
+}
+.diff summary {
+  cursor: pointer;
+  margin: 8px 0;
+}
+.diff p {
+  font-size: 13px;
+}
+.studio-dialog button {
+  margin: 4px 0;
+}
+@media (max-width: 600px) {
+  .diff {
+    grid-template-columns: 1fr;
+  }
+  .studio-tools button {
+    min-height: 40px;
+  }
+  .studio-tools {
+    flex-wrap: wrap;
+    padding: 6px;
+    gap: 4px;
+  }
+  .studio-tools button {
+    padding: 6px 8px;
+    font-size: 12px;
   }
 }
 </style>

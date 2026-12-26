@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { effectScope, nextTick } from 'vue'
+import { createPinia } from 'pinia'
 import { mount, flushPromises } from '@vue/test-utils'
 import { useCanvasFlow } from '@/services/canvasFlow'
 import CanvasView from '@/views/CanvasView.vue'
@@ -71,7 +72,7 @@ describe('心屿同行画布', () => {
     scope.stop()
   })
   it('切换列表与缩放，不经采纳无法创建；创建使用实际文档并跳转', async () => {
-    const view = mount(CanvasView)
+    const view = mount(CanvasView, { global: { plugins: [createPinia()] } })
     await nextTick()
     const button = (text: string) => view.findAll('button').find((b) => b.text().includes(text))!
     expect(view.findAll('article')).toHaveLength(6)

@@ -58,6 +58,9 @@ const auditOpen = ref(false)
 const deviceWidth = ref(390)
 const preparing = ref(false)
 const modalOpen = computed(() => createOpen.value || previewOpen.value || publishOpen.value || auditOpen.value)
+const boardId = computed(() =>
+  typeof route.query.board === 'string' && /^[a-z0-9-]{1,64}$/i.test(route.query.board) ? route.query.board : ''
+)
 const requestedProjectId = computed(() => String(route.params.projectId ?? ''))
 
 watch(
@@ -175,9 +178,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <template v-else>
       <header class="editor-topbar" :inert="modalOpen">
         <div class="editor-project-area">
-          <RouterLink class="editor-back-link" to="/projects/new">
+          <RouterLink
+            class="editor-back-link"
+            :to="boardId ? { path: '/canvas', query: { board: boardId } } : '/projects/new'"
+          >
             <span>←</span>
-            页面工坊
+            {{ boardId ? '返回源画布' : '页面工坊' }}
           </RouterLink>
           <RouterLink class="editor-logo" to="/projects/new" aria-label="返回页面工坊"
             ><span><i /><i /></span
