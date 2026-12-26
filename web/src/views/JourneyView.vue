@@ -17,6 +17,18 @@ const tab = computed<(typeof tabs)[number]>({
 })
 const sample = ref(examplePages())
 const saved = ref(false)
+const demoMode = computed(() => route.query.demo === '1')
+const demoSteps = [
+  { key: '沙盘', visit: undefined, title: '先跑一遍报名路径', text: '用四种参与方式检查活动是否能安心报名。' },
+  { key: '剧场', visit: 'theatre', title: '再练一次沟通选择', text: '选择一条回应，观察不同边界下的对话结果。' },
+  { key: '成长', visit: 'map', title: '最后查看留下的回响', text: '回看本次体验记录的分支，不制造心理评分。' },
+] as const
+const demoIndex = computed(() => demoSteps.findIndex((step) => step.visit === (route.query.visit || undefined)))
+function advanceDemo() {
+  const next = demoSteps[Math.min(demoIndex.value + 1, demoSteps.length - 1)]!
+  if (next.visit) void router.replace({ query: { ...route.query, demo: '1', visit: next.visit } })
+  else void router.replace({ query: { ...route.query, demo: '1' } })
+}
 function save(pages: typeof sample.value) {
   sample.value = pages
   saved.value = true
@@ -35,6 +47,16 @@ function restore() {
       </div>
       <RouterLink to="/ai">用 AI 创建活动　↗</RouterLink>
     </header>
+    <div v-if="demoMode" class="demo-rail" aria-label="答辩体验流程">
+      <div v-for="(step, i) in demoSteps" :key="step.key" :class="{ active: i === demoIndex, done: i < demoIndex }">
+        <b>0{{ i + 1 }}</b
+        ><span>{{ step.key }}</span>
+      </div>
+      <p>
+        <strong>{{ demoSteps[demoIndex]?.title }}</strong
+        >{{ demoSteps[demoIndex]?.text }}
+      </p>
+    </div>
     <nav aria-label="体验项目">
       <button v-for="name in tabs" :key="name" :aria-pressed="name === tab" @click="tab = name">{{ name }}</button>
     </nav>
@@ -46,12 +68,80 @@ function restore() {
         <button @click="restore">恢复原样</button>
       </div>
     </section>
+    <div v-if="demoMode" class="demo-next">
+      <button v-if="demoIndex < demoSteps.length - 1" type="button" @click="advanceDemo">
+        完成本步，进入{{ demoSteps[demoIndex + 1]?.key }} →
+      </button>
+      <RouterLink v-else to="/">结束体验，回到首页 →</RouterLink>
+    </div>
     <p>
       体验记录仅在本页保留，刷新即重置。<span v-if="tab === '活动沙盘'">自己的活动可在编辑器中打开「沙盘」检查。</span>
     </p>
   </main>
 </template>
 <style scoped>
+.demo-rail {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface) 84%, var(--primary));
+}
+.demo-rail div {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-600);
+  font-size: 13px;
+}
+.demo-rail div + div:before {
+  content: '→';
+  margin-right: 5px;
+  color: var(--line);
+}
+.demo-rail b {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.demo-rail .active {
+  color: var(--primary);
+  font-weight: 700;
+}
+.demo-rail .active b,
+.demo-rail .done b {
+  background: var(--primary);
+  color: white;
+}
+.demo-rail p {
+  flex-basis: 100%;
+  margin: 0;
+}
+.demo-rail p strong {
+  margin-right: 8px;
+  color: var(--ink-900);
+}
+.demo-next {
+  text-align: center;
+  margin: 18px 0;
+}
+.demo-next a,
+.demo-next button {
+  background: var(--primary);
+  color: white;
+  border: 0;
+  border-radius: 14px;
+  padding: 12px 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
 nav {
   display: flex;
   gap: 4px;

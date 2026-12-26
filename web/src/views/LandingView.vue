@@ -157,7 +157,7 @@ onMounted(() => {
           <h1>让每次参与，<br />都留下一点<em>回响</em>。</h1>
           <p>在校园里找到一场适合自己的活动。也可以和 AI 一起设计活动，发布前，先用四种参与方式试走一遍。</p>
           <div class="actions">
-            <RouterLink class="prime" to="/experience">体验活动沙盘 <Icon name="arrow-right" :size="19" /></RouterLink
+            <RouterLink class="prime" to="/experience?demo=1">3分钟完整答辩体验 <Icon name="arrow-right" :size="19" /></RouterLink
             ><RouterLink to="/campus">发现校园活动</RouterLink>
           </div>
         </div>
