@@ -2,6 +2,9 @@
 import { ref } from 'vue'
 import RehearsalBoard from '@/components/RehearsalBoard.vue'
 import { examplePages } from '@/services/rehearsal'
+import TheatreJourney from '@/components/TheatreJourney.vue'
+const tabs = ['活动沙盘', '情景剧场', '成长图'] as const
+const tab = ref<(typeof tabs)[number]>('活动沙盘')
 const sample = ref(examplePages())
 const saved = ref(false)
 function save(pages: typeof sample.value) {
@@ -18,21 +21,44 @@ function restore() {
     <header>
       <div>
         <span>心屿同行　/　访客体验</span>
-        <h1>活动沙盘</h1>
+        <h1>{{ tab }}</h1>
       </div>
       <RouterLink to="/ai">用 AI 创建活动　↗</RouterLink>
     </header>
-    <section>
+    <nav aria-label="体验项目">
+      <button v-for="name in tabs" :key="name" :aria-pressed="name === tab" @click="tab = name">{{ name }}</button>
+    </nav>
+    <TheatreJourney v-show="tab !== '活动沙盘'" :map-open="tab === '成长图'" @navigate="tab = $event" />
+    <section v-show="tab === '活动沙盘'">
       <RehearsalBoard :pages="sample" title="新生见面会" demo @apply="save" />
       <div v-if="saved" class="saved" role="status">
         样例已更新，可再次运行验证。
         <button @click="restore">恢复原样</button>
       </div>
     </section>
-    <p>仅在本页试跑，刷新即重置。自己的活动可在编辑器中打开「沙盘」检查。</p>
+    <p>
+      体验记录仅在本页保留，刷新即重置。<span v-if="tab === '活动沙盘'">自己的活动可在编辑器中打开「沙盘」检查。</span>
+    </p>
   </main>
 </template>
 <style scoped>
+nav {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 18px;
+}
+nav button {
+  padding: 0 clamp(8px, 3vw, 22px);
+  font-weight: 600;
+  font-size: 15px;
+}
+nav button[aria-pressed='false'] {
+  background: transparent;
+  color: var(--ink-600);
+}
+nav button:hover {
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
 .journey {
   max-width: 1150px;
   margin: 0 auto;
