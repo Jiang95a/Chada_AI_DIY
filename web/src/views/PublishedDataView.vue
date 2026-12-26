@@ -4,12 +4,8 @@ import { RouterLink } from 'vue-router'
 import WorkspaceShell from '@/components/studio/WorkspaceShell.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useToast } from '@/composables/useToast'
-import {
-  getSubmissionSummary,
-  listSubmissions,
-  type SubmissionRecord,
-  type SubmissionSummary,
-} from '@/services/submissions'
+import OrganizerBenchmark from '@/components/studio/OrganizerBenchmark.vue'
+import { getSubmissionSummary, type SubmissionSummary } from '@/services/submissions'
 import { useProjectStore, type ProjectRecord } from '@/stores/projects'
 import { coverForProject } from '@/utils/projectCover'
 
@@ -21,7 +17,7 @@ const toast = useToast()
 const loading = ref(true)
 const search = ref('')
 const selectedId = ref('')
-const submissions = ref<SubmissionRecord[]>([])
+let revision = 0
 const submissionSummary = ref<SubmissionSummary | null>(null)
 const submissionLoading = ref(false)
 const submissionError = ref('')
@@ -41,7 +37,7 @@ const visibleProjects = computed(() => {
 })
 
 const selectedProject = computed(
-  () => publishedProjects.value.find((project) => project.id === selectedId.value) ?? publishedProjects.value[0]
+  () => visibleProjects.value.find((project) => project.id === selectedId.value) ?? visibleProjects.value[0]
 )
 
 const totalParticipants = computed(() =>
@@ -50,40 +46,6 @@ const totalParticipants = computed(() =>
 const withParticipants = computed(() => publishedProjects.value.filter((project) => project.submissionCount > 0).length)
 const latestPublished = computed(() => publishedProjects.value[0] ?? null)
 const maxSubmissions = computed(() => Math.max(1, ...publishedProjects.value.map((project) => project.submissionCount)))
-
-const fieldLabels = computed(() => {
-  const labels = new Map<string, string>()
-  for (const page of selectedProject.value?.document.pages ?? []) {
-    for (const block of page.blocks) {
-      if (block.type === 'form' && Array.isArray(block.props.fields)) {
-        for (const field of block.props.fields) {
-          labels.set(`${block.id}:${String(field.id)}`, String(field.label || '未命名字段'))
-        }
-      }
-      if (block.type === 'radio' || block.type === 'checkbox') {
-        labels.set(block.id, String(block.props.label || block.props.title || block.props.question || '选择题'))
-      }
-    }
-  }
-  return labels
-})
-
-const participantRows = computed(() =>
-  submissions.value.map((submission) => {
-    const anonymous = Boolean(submission.anonymous || submission.privacyMode === 'anonymous')
-    return {
-      ...submission,
-      anonymous,
-      name: anonymous
-        ? `匿名参与者${submission.anonymousToken ? ` #${submission.anonymousToken}` : ''}`
-        : findAnswer(submission.answers, ['姓名', '名字', '昵称', 'name']) || '未填写姓名',
-      contact: anonymous ? '已隐藏' : findAnswer(submission.answers, ['手机', '电话', '微信', '邮箱', '联系']),
-      details: anonymous
-        ? []
-        : answerEntries(submission.answers).filter((item) => !['姓名', '名字', '昵称'].includes(item.label)),
-    }
-  })
-)
 
 function projectSlug(project: ProjectRecord): string {
   return project.publicSlug || project.document.published?.slug || project.document.slug
@@ -104,62 +66,28 @@ function formatTime(timestamp: number): string {
   return date.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
 }
 
-function formatSubmittedAt(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value || '—'
-  return date.toLocaleString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function answerEntries(answers: Record<string, unknown>): Array<{ label: string; value: string }> {
-  return Object.entries(answers ?? {}).map(([key, value]) => ({
-    label: fieldLabels.value.get(key) ?? key.split(':').slice(-1)[0] ?? key,
-    value: displayAnswer(value),
-  }))
-}
-
-function displayAnswer(value: unknown): string {
-  if (Array.isArray(value)) return value.map(String).join('、') || '未填写'
-  if (value === null || value === undefined || value === '') return '未填写'
-  if (typeof value === 'object') return JSON.stringify(value)
-  return String(value)
-}
-
-function findAnswer(answers: Record<string, unknown>, keywords: string[]): string {
-  const entry = answerEntries(answers).find((item) => keywords.some((keyword) => item.label.includes(keyword)))
-  return entry?.value === '未填写' ? '' : (entry?.value ?? '')
-}
-
 function selectProject(project: ProjectRecord): void {
   selectedId.value = project.id
 }
 
 async function loadParticipants(project: ProjectRecord | undefined): Promise<void> {
-  submissions.value = []
+  const version = ++revision
   submissionSummary.value = null
   submissionError.value = ''
-  if (!project) return
+  submissionLoading.value = false
+  if (!project || loading.value || projectStore.remoteError) return
   if (!REMOTE_ID_PATTERN.test(project.id)) {
-    submissionError.value = '当前是本地演示活动，连接后端并发布真实活动后可读取参与明细。'
+    submissionError.value = '本地演示活动不读取云端汇总。'
     return
   }
   submissionLoading.value = true
   try {
-    const result = await listSubmissions(project.id, { page: 1, pageSize: 8 })
-    submissions.value = result.items
-    try {
-      submissionSummary.value = await getSubmissionSummary(project.id)
-    } catch {
-      submissionSummary.value = null
-    }
-  } catch (error) {
-    submissionError.value = error instanceof Error ? error.message : '参与信息加载失败'
+    const data = await getSubmissionSummary(project.id)
+    if (version === revision) submissionSummary.value = data
+  } catch {
+    if (version === revision) submissionError.value = '未获取到提交汇总，请检查连接与活动权限。'
   } finally {
-    submissionLoading.value = false
+    if (version === revision) submissionLoading.value = false
   }
 }
 
@@ -167,7 +95,6 @@ async function refresh(): Promise<void> {
   loading.value = true
   await projectStore.loadProjects()
   loading.value = false
-  await loadParticipants(selectedProject.value)
   if (!projectStore.remoteError) toast.pushToast('参与数据已刷新', 'success')
 }
 
@@ -182,11 +109,11 @@ watch(
 )
 
 watch(
-  selectedProject,
-  (project) => {
+  [selectedProject, loading],
+  ([project]) => {
     void loadParticipants(project)
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
 
 onMounted(async () => {
@@ -213,25 +140,34 @@ onMounted(async () => {
         </div>
       </header>
 
+      <p class="source-label" role="status">
+        {{
+          loading
+            ? '正在同步，当前为本机预览'
+            : projectStore.remoteError
+              ? '同步失败 · 仅展示缓存或示例，非实时数据'
+              : '项目服务 · 当前列表，最多 100 项'
+        }}
+      </p>
       <section class="participation-overview">
         <article class="participation-total">
-          <span>累计参与人数</span>
+          <span>累计有效提交</span>
           <strong>{{ totalParticipants }}</strong>
           <p>来自 {{ publishedProjects.length }} 个已发布活动，只展示活动层面的汇总。</p>
         </article>
         <dl class="participation-facts">
           <div>
-            <dt>开放中的活动</dt>
+            <dt>已发布活动</dt>
             <dd>{{ publishedProjects.length }}</dd>
-            <span>正在公开访问</span>
+            <span>按发布状态统计</span>
           </div>
           <div>
             <dt>产生参与的活动</dt>
             <dd>{{ withParticipants }}</dd>
-            <span>已有真实参与记录</span>
+            <span>至少一份有效提交</span>
           </div>
           <div>
-            <dt>最近发布</dt>
+            <dt>最近更新</dt>
             <dd>{{ latestPublished ? formatTime(latestPublished.document.updatedAt) : '—' }}</dd>
             <span>{{ latestPublished?.document.title || '暂无发布记录' }}</span>
           </div>
@@ -263,11 +199,11 @@ onMounted(async () => {
               <span class="app-list-copy">
                 <strong>{{ project.document.title }}</strong>
                 <small>{{ project.type }} · {{ formatTime(project.document.updatedAt) }}更新</small>
-                <i><b :style="{ width: `${Math.max(4, (project.submissionCount / maxSubmissions) * 100)}%` }" /></i>
+                <i><b :style="{ width: `${(project.submissionCount / maxSubmissions) * 100}%` }" /></i>
               </span>
               <span class="app-count"
                 ><strong>{{ project.submissionCount }}</strong
-                ><small>人参与</small></span
+                ><small>份有效提交</small></span
               >
             </button>
 
@@ -278,7 +214,7 @@ onMounted(async () => {
         <section v-if="selectedProject" class="published-detail">
           <header class="selected-app-head">
             <div>
-              <span class="selected-status"><i />开放中</span>
+              <span class="selected-status"><i />已发布</span>
               <h2>{{ selectedProject.document.title }}</h2>
               <p>{{ selectedProject.type }} · {{ selectedProject.coverCode || 'CAMPUS APPLICATION' }}</p>
             </div>
@@ -294,13 +230,13 @@ onMounted(async () => {
             <article>
               <span><Icon name="users" :size="16" /></span>
               <div>
-                <small>参与人数</small><strong>{{ selectedProject.submissionCount }}</strong>
+                <small>有效提交</small><strong>{{ selectedProject.submissionCount }}</strong>
               </div>
             </article>
             <article>
               <span><Icon name="file" :size="16" /></span>
               <div>
-                <small>页面数量</small><strong>{{ selectedProject.document.pages.length }}</strong>
+                <small>草稿页数</small><strong>{{ selectedProject.document.pages.length }}</strong>
               </div>
             </article>
             <article>
@@ -310,75 +246,28 @@ onMounted(async () => {
               </div>
             </article>
             <RouterLink :to="`/projects/${selectedProject.id}/submissions`">
-              查看完整参与数据 <Icon name="arrow-right" :size="14" />
+              查看参与明细 <Icon name="arrow-right" :size="14" />
             </RouterLink>
           </div>
 
-          <section class="participant-card">
-            <header>
-              <div>
-                <span>参与记录</span>
-                <h3>最近参与的同学</h3>
-              </div>
-              <span class="participant-total">共 {{ selectedProject.submissionCount }} 人</span>
-            </header>
-            <div v-if="submissionSummary" class="participant-privacy-summary">
-              <span>收到 {{ submissionSummary.total }} 份记录</span>
-              <span>{{ submissionSummary.anonymous }} 份匿名参与</span>
-              <span>{{ submissionSummary.consented }} 份已同意</span>
-            </div>
-
-            <div v-if="submissionLoading" class="participant-state">
-              <Icon name="refresh" :size="22" />
-              <strong>正在读取参与信息</strong>
-            </div>
+          <OrganizerBenchmark
+            v-if="!loading"
+            :projects="publishedProjects"
+            :selected-id="selectedProject.id"
+            :offline="!!projectStore.remoteError"
+          />
+          <section v-if="!loading && !projectStore.remoteError" class="participant-card">
+            <header><h3>提交概况</h3></header>
+            <div v-if="submissionLoading" class="participant-state">正在读取汇总…</div>
             <div v-else-if="submissionError" class="participant-state is-warning">
-              <Icon name="cloud" :size="22" />
-              <strong>参与明细暂不可用</strong>
               <p>{{ submissionError }}</p>
-              <button type="button" @click="loadParticipants(selectedProject)">重新读取</button>
+              <button @click="loadParticipants(selectedProject)">重新读取</button>
             </div>
-            <div v-else-if="participantRows.length" class="participant-table-wrap">
-              <table class="participant-table">
-                <thead>
-                  <tr>
-                    <th>参与人</th>
-                    <th>联系方式</th>
-                    <th>其他信息</th>
-                    <th>提交时间</th>
-                    <th>状态</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="row in participantRows" :key="row.id">
-                    <td>
-                      <span class="participant-avatar">{{ row.name.slice(0, 1) }}</span>
-                      <span class="participant-name">
-                        <strong>{{ row.name }}</strong>
-                        <em v-if="row.anonymous">匿名</em>
-                      </span>
-                    </td>
-                    <td>{{ row.contact || '未填写' }}</td>
-                    <td>
-                      <span v-for="detail in row.details.slice(0, 2)" :key="`${row.id}-${detail.label}`">
-                        <b>{{ detail.label }}</b
-                        >{{ detail.value }}
-                      </span>
-                      <em v-if="!row.details.length">{{ row.anonymous ? '匿名记录已隐藏' : '无其他信息' }}</em>
-                    </td>
-                    <td>{{ formatSubmittedAt(row.submittedAt) }}</td>
-                    <td>
-                      <span class="record-status is-valid">{{ row.status === 'valid' ? '有效' : '无效' }}</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div v-else class="participant-state">
-              <span class="participant-empty-icon"><Icon name="users" :size="23" /></span>
-              <strong>还没有参与记录</strong>
-              <p>把活动页面分享给同学，新参与记录会显示在这里。</p>
-              <RouterLink :to="`/projects/${selectedProject.id}/submissions`">打开参与管理</RouterLink>
+            <div v-else-if="submissionSummary" class="participant-privacy-summary">
+              <span>全部 {{ submissionSummary.total }} 份（含无效）</span
+              ><span>匿名 {{ submissionSummary.anonymous }} 份</span
+              ><span>记录同意 {{ submissionSummary.consented }} 份</span>
+              <small>匿名与同意可重叠。总览不读取姓名、联系方式与回答。</small>
             </div>
           </section>
         </section>
@@ -387,7 +276,7 @@ onMounted(async () => {
       <section v-else class="published-empty">
         <span><Icon name="rocket" :size="28" /></span>
         <strong>还没有已发布的心晴活动</strong>
-        <p>创建心理活动并完成发布后，这里会汇总参与人数和必要的信息。</p>
+        <p>创建心理活动并完成发布后，这里会汇总有效提交和必要的信息。</p>
         <RouterLink class="app-button app-button--primary" to="/projects/new">
           <Icon name="plus" :size="15" />创建第一个活动
         </RouterLink>
@@ -854,99 +743,23 @@ onMounted(async () => {
   font-size: 7px;
 }
 
-.participant-table-wrap {
-  overflow-x: auto;
+.source-label,
+.participant-privacy-summary small {
+  color: var(--ink-600);
+  font-size: 13px;
+  line-height: 1.6;
 }
-
-.participant-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 9px;
+.participant-card .participant-privacy-summary span {
+  font-size: 13px;
+  color: var(--ink-800);
+  background: var(--surface);
 }
-
-.participant-table th {
-  padding: 10px 14px;
-  color: var(--ink-400, #98a2b3);
-  background: var(--ink-50, #f8fafc);
-  font-size: 7px;
-  font-weight: 700;
-  text-align: left;
-  white-space: nowrap;
+.participant-card .participant-privacy-summary {
+  flex-wrap: wrap;
 }
-
-.participant-table td {
-  padding: 11px 14px;
-  border-top: 1px solid var(--line, #e9ecf3);
-  color: var(--ink-600, #475467);
-  vertical-align: middle;
+.participant-privacy-summary small {
+  flex-basis: 100%;
 }
-
-.participant-table td:first-child {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--ink-800, #1e293b);
-}
-
-.participant-name {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.participant-name em {
-  padding: 2px 5px;
-  border-radius: 99px;
-  color: var(--brand-600);
-  background: var(--brand-50);
-  font-size: 6px;
-  font-style: normal;
-}
-
-.participant-avatar {
-  display: grid;
-  width: 27px;
-  height: 27px;
-  flex: 0 0 auto;
-  border-radius: 8px;
-  color: var(--brand-600);
-  background: var(--brand-50);
-  font-size: 9px;
-  font-weight: 750;
-  place-items: center;
-}
-
-.participant-table td:nth-child(3) {
-  max-width: 260px;
-}
-
-.participant-table td:nth-child(3) > span {
-  display: inline-flex;
-  gap: 3px;
-  margin: 2px 8px 2px 0;
-  color: var(--ink-500, #667085);
-}
-
-.participant-table td:nth-child(3) b {
-  color: var(--ink-400, #98a2b3);
-  font-weight: 500;
-}
-
-.participant-table td:nth-child(3) > em {
-  color: var(--ink-400, #98a2b3);
-  font-size: 7px;
-  font-style: normal;
-}
-
-.record-status {
-  padding: 3px 7px;
-  border-radius: 999px;
-  color: #07845f;
-  background: #ecfdf5;
-  font-size: 7px;
-  font-weight: 700;
-}
-
 .participant-state {
   display: flex;
   min-height: 190px;

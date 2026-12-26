@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import OrganizerTrend from '@/components/studio/OrganizerTrend.vue'
 import WorkspaceShell from '@/components/studio/WorkspaceShell.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useProjectStore, type ProjectRecord } from '@/stores/projects'
@@ -77,16 +78,6 @@ const num = (value: unknown): number => {
   return Number.isFinite(n) ? n : 0
 }
 
-const trend = computed(() =>
-  (Array.isArray(summary.value?.byDay) ? summary.value.byDay : []).slice(-7).map((item) => ({
-    ...item,
-    date: String(item.date ?? ''),
-    views: num(item.views),
-    submissions: num(item.submissions),
-    count: num(item.count),
-  }))
-)
-const trendMax = computed(() => Math.max(1, ...trend.value.flatMap((item) => [item.views, item.submissions])))
 const eventDistribution = computed(() =>
   Object.entries(summary.value?.byEventType ?? {})
     .map(([type, count]) => ({ type, count: num(count), label: eventLabel(type) }))
@@ -119,31 +110,39 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : '数据加载失败，请稍后重试'
 }
 
-async function ensureProject(): Promise<void> {
+let projectVersion = 0
+let tabVersion = 0
+async function ensureProject(version: number): Promise<void> {
   projectLoading.value = true
   projectError.value = ''
   try {
     const local = projectStore.getById(projectId.value)
-    project.value = local ?? (await projectStore.refreshProject(projectId.value)) ?? null
+    const current = local ?? (await projectStore.refreshProject(projectId.value)) ?? null
+    if (version !== projectVersion) return
+    project.value = current
     if (!project.value) projectError.value = '项目不存在，或你没有查看数据的权限'
   } catch (error) {
+    if (version !== projectVersion) return
     project.value = null
     projectError.value = errorText(error)
   } finally {
-    projectLoading.value = false
+    if (version === projectVersion) projectLoading.value = false
   }
 }
 
-async function loadAnalytics(): Promise<void> {
-  summary.value = await getAnalyticsSummary(projectId.value)
+async function loadAnalytics(version: number): Promise<void> {
+  summary.value = null
+  const value = await getAnalyticsSummary(projectId.value)
+  if (version === tabVersion) summary.value = value
 }
 
-async function loadSubmissions(): Promise<void> {
+async function loadSubmissions(version: number): Promise<void> {
   const result = await listSubmissions(projectId.value, {
     status: submissionStatus.value,
     page: submissionPage.value,
     pageSize: submissionPageSize,
   })
+  if (version !== tabVersion) return
   submissions.value = result.items
   submissionTotal.value = result.pagination.total
   submissionPage.value = result.pagination.page
@@ -179,7 +178,7 @@ function upsertExport(job: ExportJob): void {
   persistExports()
 }
 
-async function loadExports(): Promise<void> {
+async function loadExports(version: number): Promise<void> {
   const localJobs = restoreExports()
   let remoteJobs: ExportJob[] = []
   try {
@@ -187,6 +186,7 @@ async function loadExports(): Promise<void> {
   } catch {
     // 后端暂时不可用时保留浏览器内导出记录。
   }
+  if (version !== tabVersion) return
   const merged = new Map<string, ExportJob>()
   for (const job of localJobs) merged.set(job.id, job)
   for (const job of remoteJobs) merged.set(job.id, { ...merged.get(job.id), ...job })
@@ -194,23 +194,25 @@ async function loadExports(): Promise<void> {
   const snapshots = await Promise.allSettled(
     exports.value.map(async (job) => ({ job, remote: await getExport(job.id) }))
   )
+  if (version !== tabVersion) return
   for (const snapshot of snapshots) {
     if (snapshot.status === 'fulfilled') upsertExport({ ...snapshot.value.job, ...snapshot.value.remote })
   }
 }
 
 async function loadActiveTab(): Promise<void> {
-  if (!project.value) return
+  if (!project.value || projectLoading.value) return
+  const version = ++tabVersion
   loading.value = true
   loadError.value = ''
   try {
-    if (activeTab.value === 'analytics') await loadAnalytics()
-    else if (activeTab.value === 'submissions') await loadSubmissions()
-    else await loadExports()
+    if (activeTab.value === 'analytics') await loadAnalytics(version)
+    else if (activeTab.value === 'submissions') await loadSubmissions(version)
+    else await loadExports(version)
   } catch (error) {
-    loadError.value = errorText(error)
+    if (version === tabVersion) loadError.value = errorText(error)
   } finally {
-    loading.value = false
+    if (version === tabVersion) loading.value = false
   }
 }
 
@@ -223,18 +225,14 @@ function setSubmissionFilter(status: SubmissionStatus | ''): void {
   if (submissionStatus.value === status) return
   submissionStatus.value = status
   submissionPage.value = 1
-  void loadSubmissions().catch((error) => {
-    loadError.value = errorText(error)
-  })
+  void loadActiveTab()
 }
 
 function changeSubmissionPage(delta: number): void {
   const next = submissionPage.value + delta
   if (next < 1 || next > submissionTotalPages.value) return
   submissionPage.value = next
-  void loadSubmissions().catch((error) => {
-    loadError.value = errorText(error)
-  })
+  void loadActiveTab()
 }
 
 function eventLabel(type: string): string {
@@ -250,26 +248,7 @@ function eventLabel(type: string): string {
 }
 
 function eventPercent(count: number): number {
-  return Math.max(4, Math.round((count / eventMax.value) * 100))
-}
-
-function chartPoints(key: 'views' | 'submissions'): string {
-  const length = trend.value.length
-  if (!length) return ''
-  return trend.value
-    .map((item, index) => {
-      const x = length === 1 ? 50 : (index / (length - 1)) * 100
-      const value = Number(item[key]) || 0
-      const y = 44 - (value / trendMax.value) * 36
-      return `${x.toFixed(2)},${y.toFixed(2)}`
-    })
-    .join(' ')
-}
-
-function formatDay(value: string): string {
-  const date = new Date(`${value}T00:00:00`)
-  if (Number.isNaN(date.getTime())) return value.slice(5)
-  return `${date.getMonth() + 1}/${date.getDate()}`
+  return (count / eventMax.value) * 100
 }
 
 function formatDateTime(value?: string | null): string {
@@ -366,29 +345,27 @@ async function downloadExport(job: ExportJob): Promise<void> {
   }
 }
 
-let initialized = false
-
-onMounted(async () => {
-  await ensureProject()
-  initialized = true
-  await loadActiveTab()
-})
-
-watch(projectId, async () => {
-  if (!initialized) return
-  summary.value = null
-  submissions.value = []
-  submissionTotal.value = 0
-  submissionPage.value = 1
-  submissionStatus.value = ''
-  exports.value = []
-  await ensureProject()
-  await loadActiveTab()
-})
-
-watch(activeTab, async () => {
-  if (!initialized) return
-  await loadActiveTab()
+watch(
+  projectId,
+  async () => {
+    const version = ++projectVersion
+    tabVersion++
+    project.value = null
+    loading.value = false
+    loadError.value = ''
+    summary.value = null
+    submissions.value = []
+    submissionTotal.value = 0
+    submissionPage.value = 1
+    submissionStatus.value = ''
+    exports.value = []
+    await ensureProject(version)
+    if (version === projectVersion) await loadActiveTab()
+  },
+  { immediate: true, flush: 'sync' }
+)
+watch(activeTab, () => {
+  if (!projectLoading.value) void loadActiveTab()
 })
 </script>
 
@@ -469,8 +446,8 @@ watch(activeTab, async () => {
                   ><em>累计公开页访问</em>
                 </div>
               </article>
-            <article class="metric-card">
-              <span class="metric-icon metric-icon--clay"><Icon name="cursor" :size="18" /></span>
+              <article class="metric-card">
+                <span class="metric-icon metric-icon--clay"><Icon name="cursor" :size="18" /></span>
                 <div>
                   <small>开始填写</small><strong>{{ num(summary?.formStarted) }}</strong
                   ><em>触发表单交互</em>
@@ -486,52 +463,22 @@ watch(activeTab, async () => {
               <article class="metric-card">
                 <span class="metric-icon metric-icon--amber"><Icon name="chart" :size="18" /></span>
                 <div>
-                  <small>填写转化率</small><strong>{{ conversionPercent }}%</strong><em>有效提交 / 开始填写</em>
+                  <small>提交 / 填写</small
+                  ><strong>{{ num(summary?.formStarted) > 0 ? conversionPercent + '%' : '—' }}</strong
+                  ><em>按次数计，不去重</em>
                 </div>
               </article>
             </div>
 
             <div class="analytics-grid">
-              <article class="data-card trend-card">
-                <div class="data-card-heading">
-                  <div>
-                    <span>访问趋势</span>
-                    <h2>最近 7 个活跃日</h2>
-                  </div>
-                  <div class="chart-legend">
-                    <span><i class="is-view" />浏览</span>
-                    <span><i class="is-submit" />提交</span>
-                  </div>
-                </div>
-
-                <div v-if="trend.length" class="trend-chart">
-                  <div class="trend-chart-value">
-                    <strong>{{ num(summary?.pageViews) }}</strong>
-                    <span>累计浏览 · {{ num(summary?.publishedPages) }} 个页面被访问</span>
-                  </div>
-                  <svg viewBox="0 0 100 48" preserveAspectRatio="none" role="img" aria-label="浏览与提交趋势">
-                    <line v-for="line in [8, 20, 32, 44]" :key="line" x1="0" :y1="line" x2="100" :y2="line" />
-                    <polyline class="trend-line trend-line--views" :points="chartPoints('views')" />
-                    <polyline class="trend-line trend-line--submissions" :points="chartPoints('submissions')" />
-                  </svg>
-                  <div class="trend-axis">
-                    <span v-for="item in trend" :key="item.date">{{ formatDay(item.date) }}</span>
-                  </div>
-                </div>
-                <div v-else class="data-empty data-empty--inset">
-                  <Icon name="chart" :size="25" />
-                  <strong>还没有访问趋势</strong>
-                  <p>发布心晴活动并分享链接后，这里会按天汇总浏览与参与。</p>
-                </div>
-              </article>
-
+              <OrganizerTrend v-if="summary" :summary="summary" :project-id="projectId" />
               <article class="data-card event-card">
                 <div class="data-card-heading">
                   <div>
                     <span>行为构成</span>
                     <h2>关键事件</h2>
                   </div>
-                  <span class="data-card-tag">实时累计</span>
+                  <span class="data-card-tag">累计事件</span>
                 </div>
                 <div v-if="eventDistribution.length" class="event-list">
                   <div v-for="item in eventDistribution" :key="item.type" class="event-row">
@@ -595,12 +542,15 @@ watch(activeTab, async () => {
                     <tr v-for="submission in submissions" :key="submission.id">
                       <td>
                         <strong>{{ formatDateTime(submission.submittedAt) }}</strong>
-                        <span v-if="submission.anonymous" class="anonymous-record">
-                          匿名{{ submission.anonymousToken ? ` #${submission.anonymousToken}` : '' }}
+                        <span
+                          v-if="submission.anonymous || submission.privacyMode === 'anonymous'"
+                          class="anonymous-record"
+                        >
+                          匿名
                         </span>
                       </td>
                       <td>
-                        <div v-if="!submission.anonymous" class="answer-list">
+                        <div v-if="!submission.anonymous && submission.privacyMode !== 'anonymous'" class="answer-list">
                           <span
                             v-for="answer in answerEntries(submission.answers).slice(0, 3)"
                             :key="`${submission.id}-${answer.label}`"
@@ -621,7 +571,11 @@ watch(activeTab, async () => {
                         </span>
                       </td>
                       <td>
-                        <code>{{ submission.id.slice(0, 8) }}</code>
+                        <code>{{
+                          submission.anonymous || submission.privacyMode === 'anonymous'
+                            ? '—'
+                            : submission.id.slice(0, 8)
+                        }}</code>
                       </td>
                     </tr>
                   </tbody>

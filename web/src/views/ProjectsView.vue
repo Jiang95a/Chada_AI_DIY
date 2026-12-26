@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import OrganizerBenchmark from '@/components/studio/OrganizerBenchmark.vue'
 import WorkspaceShell from '@/components/studio/WorkspaceShell.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -61,9 +62,9 @@ const projects = computed(() =>
     statusLabel: statusLabels[project.status],
     statusTone: statusTones[project.status],
     submissions: project.submissionCount
-      ? `${project.submissionCount} 人参与`
+      ? `${project.submissionCount} 份有效提交`
       : project.status === 'published'
-        ? '暂无提交'
+        ? '暂无有效提交'
         : '尚未发布',
     coverImage: projectCovers.value.get(project.id) ?? coverForProject(project),
     updatedAt: formatProjectDate(project.document.updatedAt),
@@ -71,13 +72,14 @@ const projects = computed(() =>
   }))
 )
 
+const published = computed(() => projectStore.projects.filter((p) => p.status === 'published'))
 const focusProject = computed(
   () => projects.value.find((project) => project.status === 'published') ?? projects.value[0] ?? null
 )
 
 const stats = computed(() => [
   {
-    label: '正在开放参与',
+    label: '已发布活动',
     value: String(projectStore.publishedCount),
     hint: '已发布的心晴活动',
     icon: 'eye',
@@ -85,7 +87,7 @@ const stats = computed(() => [
     featured: true,
   },
   {
-    label: '全部心晴活动',
+    label: '当前活动列表',
     value: String(projectStore.projectCount),
     hint: `${projectStore.draftCount} 个仍在筹备`,
     icon: 'layers',
@@ -93,15 +95,15 @@ const stats = computed(() => [
     featured: false,
   },
   {
-    label: '累计参与',
+    label: '有效提交',
     value: String(projectStore.projects.reduce((sum, project) => sum + project.submissionCount, 0)),
-    hint: '全部活动合计',
+    hint: '当前列表合计 · 非去重人数',
     icon: 'users',
     tone: 'clay',
     featured: false,
   },
   {
-    label: '本周新增',
+    label: '近 7 天新增',
     value: String(
       projectStore.projects.filter((project) => Date.now() - project.document.createdAt < 7 * 86400000).length
     ),
@@ -236,7 +238,7 @@ async function confirmDelete(): Promise<void> {
   <WorkspaceShell>
     <main id="overview" class="dashboard-page studio-dashboard">
       <p v-if="projectStore.remoteError" class="data-origin" role="status">
-        未能连接项目服务。当前展示本机缓存或示例，参与人数仅供预览。
+        未能连接项目服务。当前展示本机缓存或示例，提交数量仅供预览。
       </p>
       <section class="dashboard-heading">
         <div class="dashboard-heading__copy">
@@ -254,12 +256,12 @@ async function confirmDelete(): Promise<void> {
           v-if="focusProject"
           class="dashboard-focus"
           :to="`/projects/${focusProject.id}/analytics`"
-          aria-label="查看本周重点活动数据"
+          aria-label="查看活动速览数据"
         >
           <img :src="focusProject.coverImage" alt="" decoding="async" />
           <span class="dashboard-focus__shade" />
           <div class="dashboard-focus__copy">
-            <span>本周重点活动</span>
+            <span>活动速览</span>
             <strong>{{ focusProject.title }}</strong>
             <small>{{ focusProject.submissions }}<Icon name="arrow-right" :size="14" /></small>
           </div>
@@ -286,6 +288,11 @@ async function confirmDelete(): Promise<void> {
         </article>
       </section>
 
+      <OrganizerBenchmark
+        v-if="!projectStore.remoteLoading"
+        :projects="published"
+        :offline="!!projectStore.remoteError"
+      />
       <section id="activities" class="projects-section">
         <header class="projects-section-heading">
           <div>
@@ -311,7 +318,7 @@ async function confirmDelete(): Promise<void> {
             :aria-pressed="statusFilter === 'quiet'"
             @click="statusFilter = statusFilter === 'quiet' ? 'all' : 'quiet'"
           >
-            已发布零提交 <b>{{ quiet.size }}</b>
+            已发布零有效提交 <b>{{ quiet.size }}</b>
           </button>
         </div>
         <div class="projects-toolbar">
