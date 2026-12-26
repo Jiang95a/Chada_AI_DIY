@@ -4,6 +4,13 @@
 
 [真实环境验收](./docs/真实环境验收.md) · [专业画布操作](./docs/专业创作画布.md) · [三端运行](#5-本地启动) · [数据库迁移](./docs/sql/README.md)
 
+## 参赛信息
+
+- 参赛院校：陕西工业职业技术大学
+- 团队名称：奶蛋
+
+**[查看《心屿同行》作品介绍（PDF，22 页）](./docs/project-introduction.pdf)**
+
 ## 0. 快速体验
 
 本地开发站点：<http://localhost:5173>。仓库地址不是在线演示地址。
@@ -122,14 +129,7 @@ SELECT COUNT(*) FROM form_submissions;  -- 应为 8 条（游园会的演示报�
 
 ### 5.1 本机演示数据
 
-跑完迁移后，库里已经有一批演示数据，**不需要自己注册**就能看到完整界面：
-
-| 账号 | 密码 | 说明 |
-|---|---|---|
-| `demo@example.com` | `Campus2026a` | 演示账号，拥有全部演示活动的管理权限 |
-
-用这个账号登录后可以看到：运营概览、模板库（数据库种子与 12 套本地模板按目录合并）、
-编辑器、发布弹窗、数据页与导出、以及「我的轨迹」里的 AI 回看入口。
+仅在独立本地环境使用演示数据。需要体验组织者功能时，请注册测试账号，创建并发布自己的活动。不要在公网使用种子账号或开发环境的默认口令。
 
 **不登录也能看的**：首页、校园活动广场（初始种子含 4 场心理活动）、活动详情页与报名流程、
 心晴工具箱、心理资源。
@@ -178,7 +178,7 @@ cd server
 `dev.ps1` 会依次解析 JDK 21、Maven（没有就用仓库自带的 `mvnw`）、再以 `dev` profile 启动。
 用 IDEA 的话直接跑 `ServerApplication`，但要在 Run Configuration 里把
 **Active profiles 设成 `dev`** —— 否则会报「缺少 JWT_SECRET」，这是刻意的，
-仓库里不允许存在可直接签 token 的默认密钥。
+开发配置仅供本机使用。生产环境必须另行设置签名密钥和数据库密码。
 
 ### 5.4 前端
 
@@ -194,13 +194,13 @@ corepack pnpm dev
 
 只从环境变量读，**不写前端、不进 git、不打日志**：
 
-```text
-AI_PROVIDER=      # 仅用于日志与复现标识，如 openai / deepseek / qwen
-AI_BASE_URL=      # OpenAI 兼容 base url，如 https://api.deepseek.com/v1
-AI_API_KEY=
-AI_MODEL=         # 如 deepseek-chat
-AI_TIMEOUT_MS=60000
-```
+| 环境变量 | 用途 |
+|---|---|
+| `AI_PROVIDER` | 供应商名称，用于标识调用来源 |
+| `AI_BASE_URL` | 兼容 OpenAI 的服务地址 |
+| `AI_API_KEY` | 由服务端运行环境注入，禁止提交到仓库 |
+| `AI_MODEL` | 供应商提供的模型标识 |
+| `AI_TIMEOUT_MS` | 请求超时时间，默认 60000 毫秒 |
 
 留空 = 未配置：`/insights/analyze` 会返回 `analysis_error` 并说明没配模型，
 **不会假装成功，也不会返回编造的结论**。
