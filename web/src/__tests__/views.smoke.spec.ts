@@ -13,7 +13,7 @@ const cases = [
   { path: '/projects/new', selector: '.studio-create', text: '制作一个心晴活动页面' },
   { path: '/published', selector: '.published-page', text: '参与数据' },
   { path: '/templates', selector: '.templates-page', text: '模板库' },
-  { path: '/ai', selector: '.ai-page', text: '让 AI 一起构思心晴活动' },
+  { path: '/ai', selector: '.ai-page', text: '让 AI 一起构思校园活动' },
   { path: '/campus', selector: '.campus-page', text: '发现一场' },
   { path: '/resources', selector: '.resources-page', text: '不知道从哪里开始时' },
   { path: '/tools', selector: '.tools-page', text: '心晴工具' },

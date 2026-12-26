@@ -86,6 +86,7 @@ function restart() {
     <TheatreJourney
       :key="session"
       :offline-demo="demoMode"
+      :club="!demoMode && route.query.scene === 'club'"
       @explored="explored = $event"
       v-show="tab !== '活动沙盘'"
       :map-open="tab === '成长图'"

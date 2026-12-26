@@ -1,11 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import { useToast } from '@/composables/useToast'
 import { listPublicActivities, type PublicActivitySummary } from '@/services/public'
 import { useProjectStore } from '@/stores/projects'
 
+const route = useRoute()
+const router = useRouter()
+const lines = {
+  club: { name: '社团码头', match: /社团|招新|纳新|俱乐部|志愿|运动|球赛/ },
+  art: { name: '印刷工坊', match: /创作|设计|展览|艺术|摄影|海报|音乐|放映|绘画|戏剧|影展/ },
+  career: { name: '生涯天台', match: /实习|职业|生涯|就业|竞赛|比赛|项目组|职规|校招|创业|招聘|简历/ },
+  care: { name: '心晴灯塔', match: /心理|心晴|关怀|情绪|正念|匿名|团辅|游园|压力/ },
+}
+const line = computed(() => Object.keys(lines).find((k) => k === route.query.line) as keyof typeof lines | undefined)
+function setLine(key?: string) {
+  search.value = ''
+  type.value = '全部'
+  void router.replace({ query: { ...route.query, line: key } })
+}
 const projectStore = useProjectStore()
 const toast = useToast()
 const activities = ref<PublicActivitySummary[]>([])
@@ -17,6 +31,7 @@ const searchBox = ref<HTMLInputElement>()
 function clearFilters() {
   search.value = ''
   type.value = '全部'
+  if (line.value) setLine()
   searchBox.value?.focus()
 }
 const type = ref('全部')
@@ -31,7 +46,12 @@ const visibleActivities = computed(() => {
     const typeMatched = type.value === '全部' || item.activityType === type.value
     const searchMatched =
       !query || `${item.title} ${item.description ?? ''} ${item.activityType ?? ''}`.toLowerCase().includes(query)
-    return typeMatched && searchMatched
+    return (
+      typeMatched &&
+      searchMatched &&
+      (!line.value ||
+        lines[line.value].match.test(`${item.title} ${item.description ?? ''} ${item.activityType ?? ''}`))
+    )
   })
 })
 const featured = computed(() => visibleActivities.value[0])
@@ -64,12 +84,7 @@ async function load(): Promise<void> {
   error.value = ''
   try {
     const remote = await listPublicActivities({ pageSize: 50 })
-    const wellbeing = remote.filter((item) =>
-      /心理|心晴|关怀|情绪|正念|匿名|团辅|游园/.test(
-        `${item.title} ${item.description ?? ''} ${item.activityType ?? ''}`
-      )
-    )
-    activities.value = wellbeing
+    activities.value = remote
   } catch (err) {
     offline.value = true
     const fallback = projectStore.projects.filter((project) => project.status === 'published')
@@ -84,7 +99,7 @@ async function load(): Promise<void> {
       status: project.status,
       updatedAt: new Date(project.document.updatedAt).toISOString(),
     }))
-    if (!activities.value.length) error.value = err instanceof Error ? err.message : '心理活动加载失败'
+    if (!activities.value.length) error.value = err instanceof Error ? err.message : '校园活动加载失败'
   } finally {
     if (!types.value.includes(type.value)) type.value = '全部'
     loading.value = false
@@ -107,9 +122,9 @@ onMounted(load)
   <main class="campus-page">
     <section class="campus-hero">
       <div class="hero-copy">
-        <span>CAMPUS WELLBEING CALENDAR</span>
+        <span>AFTER HOURS / 校园站点</span>
         <h1>发现一场，<br />适合此刻的活动。</h1>
-        <p>不需要做很多准备，也不用强迫自己表现积极。看看最近有哪些心理社团活动，按自己的节奏参与。</p>
+        <p>找一个能一起做点事的社团，投一场比赛，或来看看同学们的作品。</p>
         <div>
           <RouterLink to="/resources"><Icon name="help" :size="15" />先看看心理资源</RouterLink>
           <RouterLink to="/experience">体验活动沙盘</RouterLink>
@@ -119,7 +134,7 @@ onMounted(load)
         <span class="motif-ring motif-ring--one" />
         <span class="motif-ring motif-ring--two" />
         <span class="motif-island">屿</span>
-        <small>PAUSE · BREATHE · CONNECT</small>
+        <small>MEET · MAKE · EXPLORE</small>
       </div>
     </section>
 
@@ -127,6 +142,12 @@ onMounted(load)
       活动服务暂时不可用。以下是本机缓存或示例，无法确认实际报名情况。
       <button type="button" @click="load">重新连接</button>
     </p>
+    <nav class="line-filter" aria-label="夜行线站点">
+      <button :aria-pressed="!line" @click="setLine()">全线</button
+      ><button v-for="(station, key) in lines" :key="key" :aria-pressed="line === key" @click="setLine(key)">
+        {{ station.name }}
+      </button>
+    </nav>
     <section class="discover-panel">
       <label class="campus-search">
         <Icon name="search" :size="16" />
@@ -135,8 +156,8 @@ onMounted(load)
           v-model="search"
           type="search"
           @keydown.esc.prevent="clearFilters"
-          placeholder="搜索活动、心理社团或关键词"
-          aria-label="搜索心理活动"
+          placeholder="搜索活动、校园社团或关键词"
+          aria-label="搜索校园活动"
         />
       </label>
       <div class="campus-types" role="group" aria-label="按活动类型筛选">
@@ -157,20 +178,20 @@ onMounted(load)
       <span role="status"
         >{{ offline ? '本机' : '当前列表' }} · {{ visibleActivities.length }} / {{ activities.length }} 场活动</span
       >
-      <button v-if="search || type !== '全部'" type="button" @click="clearFilters">清除筛选</button>
+      <button v-if="line || search || type !== '全部'" type="button" @click="clearFilters">清除筛选</button>
     </div>
     <section v-if="loading" class="campus-state" role="status">
       <Icon name="refresh" :size="24" />
-      <strong>正在整理近期心理活动</strong>
+      <strong>正在整理近期校园活动</strong>
     </section>
     <section v-else-if="error" class="campus-state">
       <Icon name="alert" :size="24" />
-      <strong>心理活动暂时不可用</strong>
+      <strong>校园活动暂时不可用</strong>
       <p>{{ error }}</p>
       <button type="button" @click="load">重新加载</button>
     </section>
     <section v-else-if="!activities.length" class="campus-state" role="status">
-      <strong>暂时没有公开的心理活动</strong>
+      <strong>暂时没有公开的校园活动</strong>
       <p>可以先试试校园情景剧场，或稍后再来。</p>
       <RouterLink to="/experience?visit=theatre">进入情景剧场 →</RouterLink>
     </section>
@@ -178,13 +199,14 @@ onMounted(load)
       <Icon name="search" :size="24" />
       <strong>没有找到匹配活动</strong>
       <p>换一个关键词或活动分类试试。</p>
+      <RouterLink v-if="line === 'career'" to="/experience?visit=theatre">先练习一次团队沟通 →</RouterLink>
     </section>
     <template v-else>
       <section v-if="featured" class="featured-section">
         <RouterLink :to="`/p/${featured.slug}`" class="featured-event" :class="`tone-${coverTone(featured)}`">
           <span class="featured-label">{{ offline ? '本机预览' : '活动精选' }}</span>
           <div class="featured-copy">
-            <em>{{ featured.activityType || '心理活动' }}</em>
+            <em>{{ featured.activityType || '校园活动' }}</em>
             <h2>{{ featured.title }}</h2>
             <p>{{ featured.description || '点击查看活动详情与参与方式。' }}</p>
             <span>查看活动 <Icon name="arrow-right" :size="15" /></span>
@@ -210,7 +232,7 @@ onMounted(load)
               <b>0{{ index + 2 }}</b>
             </RouterLink>
             <div class="campus-card-body">
-              <span class="campus-card-type">{{ item.activityType || '心理活动' }}</span>
+              <span class="campus-card-type">{{ item.activityType || '校园活动' }}</span>
               <RouterLink :to="`/p/${item.slug}`"
                 ><h3>{{ item.title }}</h3></RouterLink
               >
@@ -231,6 +253,30 @@ onMounted(load)
 </template>
 
 <style scoped>
+.line-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px;
+  background: #141e40;
+  border-radius: 12px;
+  margin: 18px 0;
+}
+.line-filter button {
+  color: #fff1ce;
+  background: transparent;
+  cursor: pointer;
+  padding: 10px 14px;
+  border: 1px solid #fff1ce55;
+  border-radius: 5px;
+  font: inherit;
+}
+.line-filter button[aria-pressed='true'] {
+  background: #ff916b;
+  color: #141e40;
+  font-weight: 700;
+}
+
 .campus-page {
   width: min(1240px, calc(100% - 10vw));
   margin: 0 auto;

@@ -16,8 +16,8 @@ import type { Doc } from '@/types/editor'
 
 const EXAMPLES = [
   {
-    title: '心理社团招新',
-    prompt: '心屿心理协会秋季招新，包含社团介绍、活动方向和报名表',
+    title: '摄影社招新',
+    prompt: '校园摄影社秋季招新，包含社团介绍、活动方向和报名表',
     icon: 'users',
   },
   {
@@ -26,13 +26,13 @@ const EXAMPLES = [
     icon: 'calendar',
   },
   {
-    title: '心理知识问答',
-    prompt: '做一次心理健康知识问答，完成后给出科普反馈，不做心理诊断',
+    title: '创作放映夜',
+    prompt: '校园短片放映夜，展示影片介绍、时间表、观众预约和映后讨论',
     icon: 'check-circle',
   },
   {
-    title: '自我关怀打卡',
-    prompt: '21 天自我关怀打卡，每天完成一个轻量练习并记录一句感受',
+    title: '职业体验日',
+    prompt: '职业体验日，包含校友分享、实习方向选择和分场次报名',
     icon: 'clock',
   },
 ]
@@ -84,11 +84,11 @@ function useExample(text: string): void {
 }
 
 function guessType(text: string): string {
-  if (/招新|纳新|心理社团/.test(text)) return '心理社团'
-  if (/问答|知识|科普/.test(text)) return '心理知识问答'
-  if (/打卡|关怀|练习/.test(text)) return '自我关怀'
-  if (/游园|团辅|报名|分享|讲座/.test(text)) return '心晴活动'
-  return '心理活动'
+  if (/心理|关怀|心晴|团辅/.test(text)) return '心理活动'
+  if (/招新|纳新|社团/.test(text)) return '社团招新'
+  if (/实习|竞赛|职业|生涯/.test(text)) return '生涯探索'
+  if (/创作|摄影|展览|艺术|放映/.test(text)) return '艺术创作'
+  return '校园活动'
 }
 
 async function generate(): Promise<void> {
@@ -150,7 +150,7 @@ async function generate(): Promise<void> {
 
     if (!fallback.value)
       fallback.value = statusLabel.value.includes('未配置') ? '模型未配置，使用本地模板' : '未连接智能体，使用本地模板'
-    step.value = '正在匹配心晴活动模板…'
+    step.value = '正在匹配校园活动模板…'
     const local = localDoc(text)
     result.value = {
       doc: local.doc,
@@ -203,7 +203,7 @@ onMounted(async () => {
       <header class="ai-page-heading">
         <div>
           <p class="eyebrow">AI Activity Builder</p>
-          <h1>让 AI 一起构思心晴活动</h1>
+          <h1>让 AI 一起构思校园活动</h1>
           <p>描述活动对象、参与方式和需要收集的信息，AI 会规划页面、组件与安心参与流程。</p>
         </div>
         <div :class="`ai-status is-${status}`"><i />{{ statusLabel }}</div>
@@ -214,14 +214,14 @@ onMounted(async () => {
           <header class="ai-builder-intro">
             <span class="ai-builder-icon"><Icon name="spark" :size="22" /></span>
             <div>
-              <span>AI WELLBEING CREATOR</span>
-              <h2>从一场心晴活动开始</h2>
-              <p>可以直接描述需求，也可以先选择一个心理社团常用场景。</p>
+              <span>AI CAMPUS CREATOR</span>
+              <h2>从一场校园活动开始</h2>
+              <p>可以直接描述需求，也可以先选择一个校园常用场景。</p>
             </div>
           </header>
 
           <div class="ai-section-label">
-            <span>心晴场景</span>
+            <span>校园场景</span>
             <small>点击后填入示例，不会创建项目</small>
           </div>
           <div class="ai-scene-grid">
@@ -254,9 +254,9 @@ onMounted(async () => {
               <span>{{ prompt.length }} / 1000</span>
             </div>
             <div class="ai-composer-actions">
-              <RouterLink to="/templates"><Icon name="grid" :size="15" />改用心晴模板</RouterLink>
+              <RouterLink to="/templates"><Icon name="grid" :size="15" />改用活动模板</RouterLink>
               <button type="button" :disabled="busy" @click="generate">
-                <Icon name="spark" :size="17" />{{ busy ? '正在生成…' : '生成心晴活动页' }}
+                <Icon name="spark" :size="17" />{{ busy ? '正在生成…' : '生成校园活动页' }}
               </button>
             </div>
           </div>

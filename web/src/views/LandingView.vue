@@ -6,6 +6,7 @@ import TracePulseCard from '@/components/public/TracePulseCard.vue'
 import { listPublicActivities, type PublicActivitySummary } from '@/services/public'
 import { useProjectStore } from '@/stores/projects'
 import { emptyTrace, type ParticipantTrace } from '@/types/trace'
+import NightLine from '@/components/public/NightLine.vue'
 import IslandStage from '@/components/public/IslandStage.vue'
 import { coverForProject, uniqueCoversForProjects } from '@/utils/projectCover'
 
@@ -94,12 +95,7 @@ async function loadActivities(): Promise<void> {
   activitiesLoading.value = true
   try {
     const remote = await listPublicActivities({ pageSize: 12 })
-    const relevant = remote.filter((item) =>
-      /心理|心晴|关怀|情绪|正念|匿名|团辅|游园|职规|生涯|职业|成长/.test(
-        `${item.title} ${item.description ?? ''} ${item.activityType ?? ''}`
-      )
-    )
-    activities.value = relevant
+    activities.value = remote
   } catch {
     offline.value = true
     activities.value = []
@@ -131,7 +127,8 @@ onMounted(() => {
 
 <template>
   <main class="landing-page">
-    <section class="coast" :class="{ night, paused: paused || reduced }" data-enter>
+    <NightLine />
+    <section id="island" class="coast" :class="{ night, paused: paused || reduced }" data-enter>
       <div class="sky" aria-hidden="true">
         <div class="disc"></div>
         <template v-if="night"
@@ -176,7 +173,7 @@ onMounted(() => {
       <div class="inner">
         <div class="hero-copy">
           <div class="ambience">
-            <span class="kicker"><i /> 校园心理活动平台</span>
+            <span class="kicker"><i /> 心屿同行 · 海岛支线</span>
             <div class="sky-controls">
               <button type="button" :aria-pressed="night" aria-label="海岛夜景" @click="night = !night">
                 {{ night ? '☀ 日景' : '☾ 夜景' }}
@@ -195,8 +192,8 @@ onMounted(() => {
           <h1>让每次参与，<br />都留下一点<em>回响</em>。</h1>
           <p>在校园里找到一场适合自己的活动。也可以和 AI 一起设计活动，发布前，先用四种参与方式试走一遍。</p>
           <div class="actions">
-            <RouterLink class="prime" to="/experience?demo=1"
-              >3分钟完整答辩体验 <Icon name="arrow-right" :size="19" /></RouterLink
+            <RouterLink class="prime" to="/experience"
+              >体验报名沙盘 <Icon name="arrow-right" :size="19" /></RouterLink
             ><RouterLink to="/campus">发现校园活动</RouterLink>
           </div>
         </div>
@@ -210,7 +207,7 @@ onMounted(() => {
         <div>
           <span>UPCOMING TOGETHER</span>
           <h2>近期活动</h2>
-          <p>先看看这场会留下什么，再决定参不参加。</p>
+          <p>社团、展览、竞赛和校园支持，都在这里。</p>
         </div>
         <RouterLink to="/campus">查看全部 <Icon name="arrow-right" :size="15" /></RouterLink>
       </header>
@@ -233,7 +230,7 @@ onMounted(() => {
           :class="[`activity-card--${index + 1}`, `tone-${activity.coverTone || 'read'}`]"
         >
           <img class="activity-cover" :src="coverImageFor(activity)" alt="" loading="lazy" />
-          <span class="activity-type">{{ activity.activityType || '心晴活动' }}</span>
+          <span class="activity-type">{{ activity.activityType || '校园活动' }}</span>
           <div>
             <small>0{{ index + 1 }}</small>
             <strong>{{ activity.title }}</strong>

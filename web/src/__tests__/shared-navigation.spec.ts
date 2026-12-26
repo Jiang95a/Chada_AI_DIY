@@ -50,10 +50,21 @@ it('匹配为空时一键清空关键词和分类并将焦点还给搜索框', a
   expect(w.get('.filter-feedback').text()).toContain('2 / 2')
   expect(document.activeElement).toBe(w.get('input').element)
 })
+it('夜行线按站点发现非心理活动，全线保留未分类项目', async () => {
+  vi.mocked(listPublicActivities).mockResolvedValue([
+    {title:'求职实习分享',slug:'career'}, {title:'摄影展览',slug:'art'}, {title:'桌游之夜',slug:'fun'}
+  ] as Awaited<ReturnType<typeof listPublicActivities>>)
+  const w=await setup(Campus,'/campus?line=career')
+  expect(w.get('.featured-event').text()).toContain('求职实习分享')
+  expect(w.get('.filter-feedback').text()).toContain('1 / 3')
+  await w.get('.line-filter button').trigger('click');await flushPromises()
+  expect(w.get('.filter-feedback').text()).toContain('3 / 3')
+  expect(w.text()).toContain('桌游之夜')
+})
 it('无公开活动不误报筛选无结果', async () => {
   vi.mocked(listPublicActivities).mockResolvedValue([])
   const w = await setup(Campus)
-  expect(w.text()).toContain('暂时没有公开的心理活动')
+  expect(w.text()).toContain('暂时没有公开的校园活动')
   expect(w.get('.campus-state a').attributes('href')).toBe('/experience?visit=theatre')
 })
 it('求助号码可直拨，不依赖运营台权限', async () => {

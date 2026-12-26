@@ -12,6 +12,11 @@ export const publicRoutes: RouteRecordRaw[] = [
         component: () => import('@/views/LandingView.vue'),
       },
       {
+        path: 'print',
+        name: 'print-studio',
+        component: () => import('@/views/PrintStudioView.vue'),
+      },
+      {
         path: 'experience',
         name: 'journey',
         component: () => import('@/views/JourneyView.vue'),

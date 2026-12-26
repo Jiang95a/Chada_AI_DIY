@@ -70,7 +70,7 @@ describe('心晴模板与 AI 生成页面', () => {
       { timeout: 4000 }
     )
 
-    expect(wrapper.text()).toContain('让 AI 一起构思心晴活动')
+    expect(wrapper.text()).toContain('让 AI 一起构思校园活动')
 
     wrapper.unmount()
   })
@@ -104,7 +104,7 @@ describe('心晴模板与 AI 生成页面', () => {
     expect(scenes.length).toBe(4)
 
     await scenes[0]!.trigger('click')
-    expect((wrapper.find('.ai-composer textarea').element as HTMLTextAreaElement).value).toContain('心屿心理协会')
+    expect((wrapper.find('.ai-composer textarea').element as HTMLTextAreaElement).value).toContain('校园摄影社')
 
     wrapper.unmount()
   })

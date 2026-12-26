@@ -3,10 +3,10 @@ import { computed, ref, watch } from 'vue'
 import { scripts, alternative, continueScene, practice, type Epilogue } from '@/services/theatre'
 import { getAccessToken } from '@/services/http'
 
-const props = defineProps<{ mapOpen: boolean; offlineDemo?: boolean }>()
+const props = defineProps<{ mapOpen: boolean; offlineDemo?: boolean; club?: boolean }>()
 const emit = defineEmits<{ navigate: [page: '成长图' | '情景剧场']; explored: [count: number] }>()
 type Route = { scene: number; branch: number; end: number }
-const current = ref(0)
+const current = ref(props.club ? scripts.findIndex((s) => s.name === '社团初见') : 0)
 const first = ref<number>()
 const last = ref<number>()
 const history = ref<Route[]>([])

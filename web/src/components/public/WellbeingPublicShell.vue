@@ -42,12 +42,12 @@ function cycleTheme(): void {
     <header class="public-nav">
       <RouterLink class="public-brand" to="/">
         <span><i /><b /></span>
-        <div><strong>心屿同行</strong><small>校园心理社团服务平台</small></div>
+        <div><strong>心屿同行</strong><small>校园活动与创作地图</small></div>
       </RouterLink>
       <nav aria-label="公共主导航">
         <RouterLink to="/" :class="{ 'is-active': route.path === '/' }">首页</RouterLink>
         <RouterLink to="/campus" :class="{ 'is-active': route.path === '/campus' }">
-          <Icon name="calendar" :size="14" />心理活动
+          <Icon name="calendar" :size="14" />校园活动
         </RouterLink>
         <RouterLink to="/tools" :class="{ 'is-active': route.path === '/tools' }">
           <Icon name="spark" :size="14" />心晴工具
@@ -106,10 +106,10 @@ function cycleTheme(): void {
           <span><i /><b /></span>
           <div><strong>心屿同行</strong><small>让参与更安心</small></div>
         </RouterLink>
-        <p>我们支持校园心理活动的组织与参与，不提供心理诊断或治疗建议。</p>
+        <p>我们支持校园活动的组织与参与，不提供心理诊断或治疗建议。</p>
       </div>
       <div class="public-footer-links">
-        <RouterLink to="/campus">心晴活动</RouterLink>
+        <RouterLink to="/campus">校园活动</RouterLink>
         <RouterLink to="/tools">心晴工具</RouterLink>
         <RouterLink to="/resources">心理资源</RouterLink>
         <RouterLink to="/about">关于心屿</RouterLink>

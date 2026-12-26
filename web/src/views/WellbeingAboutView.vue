@@ -32,18 +32,18 @@ const boundaries = [
   <main class="about-page">
     <section class="about-hero">
       <div class="about-title">
-        <span>CAMPUS PSYCHOLOGY CLUB</span>
+        <span>CAMPUS AFTER HOURS</span>
         <h1>关于心屿</h1>
-        <p>面向校园心理社团的活动组织与内容制作平台，覆盖从发起活动到参与复盘的完整流程。</p>
+        <p>从社团初见到创作展览，从生涯探索到心理支持，一张可以搭乘的校园地图。</p>
       </div>
       <dl class="about-facts">
         <div>
           <dt>主要使用者</dt>
-          <dd>心理社团负责人、干事、班级心理委员</dd>
+          <dd>同学、社团主理人、班委与活动组织者</dd>
         </div>
         <div>
           <dt>核心场景</dt>
-          <dd>心理活动发布、报名参与、匿名反馈</dd>
+          <dd>活动发布、海报创作、报名与匿名反馈</dd>
         </div>
         <div>
           <dt>平台边界</dt>
@@ -56,7 +56,7 @@ const boundaries = [
       <span>PLATFORM SCOPE</span>
       <h2>把活动发布、页面制作和参与数据放在同一套流程里。</h2>
       <p>
-        心屿不是心理测评网站，也不是咨询预约平台。它解决的是心理社团日常运营中最重复的部分：活动信息整理、页面和海报制作、报名收集以及活动后的数据汇总。
+        心屿不是心理测评网站，也不是咨询预约平台。它解决的是校园社团日常运营中最重复的部分：活动信息整理、页面和海报制作、报名收集以及活动后的数据汇总。
       </p>
     </section>
 
