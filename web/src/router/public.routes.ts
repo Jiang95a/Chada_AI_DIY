@@ -49,6 +49,12 @@ export const publicRoutes: RouteRecordRaw[] = [
     ],
   },
   {
+    path: '/sky',
+    name: 'sky-campus',
+    component: () => import('@/views/SkyCampusView.vue'),
+    meta: { public: true, surface: 'public' },
+  },
+  {
     path: '/login',
     name: 'login',
     component: () => import('@/views/LoginView.vue'),
