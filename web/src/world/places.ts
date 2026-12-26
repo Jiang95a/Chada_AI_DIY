@@ -74,7 +74,19 @@ export function locate(text: string) {
   const query = text.trim()
   if (!query) return -1
   const exact = places.findIndex((p) => query.includes(p.name))
-  return exact >= 0 ? exact : places.findIndex((p) => p.match.test(query))
+  if (exact >= 0) return exact
+  // 先识别任务，再匹配主题。比如“策划放映夜”与“看电影”目的地不同。
+  const station = (name: (typeof places)[number]['name']) => places.findIndex((p) => p.name === name)
+  if (/海报|印刷/.test(query)) return station('创意工作室')
+  if (
+    /画布|沙盘|报名表|报名页|策划|办(?:一场|个|一次)?(?:校园|电影|活动|放映|短片)|(?:组织|创建|发布|筹备|举办).{0,12}(?:放映|活动|电影|短片)/.test(
+      query
+    )
+  )
+    return station('AI 工坊')
+  if (/(?:查看|回顾|我的|看看).{0,5}(?:成长|轨迹|记录|票根)/.test(query)) return station('记忆博物馆')
+  if (/(?:参加|报名|找|浏览).{0,8}(?:放映|观影|电影)|(?:活动广场|找活动)/.test(query)) return station('校园图书馆')
+  return places.findIndex((p) => p.match.test(query))
 }
 export type Light = '晨光' | '黄昏' | '星夜'
 export const lights: Light[] = ['晨光', '黄昏', '星夜']
