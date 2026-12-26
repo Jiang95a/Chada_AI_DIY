@@ -71,8 +71,8 @@ function restart() {
       <button v-if="demoMode" @click="restart">重新体验</button>
       <RouterLink v-else to="/ai">用 AI 创建活动　↗</RouterLink>
     </header>
-    <div v-if="demoMode" class="demo-rail" aria-label="答辩体验流程">
-      <strong>评委试用 · 本地模拟</strong><span>第 {{ demoIndex + 1 }} / 3 步</span>
+    <div v-if="demoMode" class="demo-rail" aria-label="游客探索路线">
+      <strong>游客体验 · 本地模拟</strong><span>第 {{ demoIndex + 1 }} / 3 步</span>
       <p>{{ hints[demoIndex] }}</p>
       <p role="status">
         {{ selected }} · {{ before === undefined ? '' : `调整前 ${before}/4 → `
@@ -117,12 +117,12 @@ function restart() {
     </section>
     <div v-if="demoMode" class="demo-next">
       <button v-if="demoIndex === 0" @click="tab = '情景剧场'">
-        {{ tested === undefined ? '跳过预演' : '下一步' }}，进入剧场 →
+        {{ tested === undefined ? '跳过预演，前往剧场' : '下一站：情景剧场' }} →
       </button>
       <button v-else-if="demoIndex === 1" :disabled="!explored" @click="tab = '成长图'">
         {{ explored ? '查看成长图 →' : '先完成一条对话' }}
       </button>
-      <RouterLink v-else to="/">结束体验，回到首页 →</RouterLink>
+      <RouterLink v-else to="/">返回校园 →</RouterLink>
     </div>
     <p>
       体验记录仅在本页保留，刷新即重置。<span v-if="tab === '活动沙盘'">自己的活动可在编辑器中打开「沙盘」检查。</span>

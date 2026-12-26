@@ -8,7 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   localStorage.clear()
 })
-it('评委试用即使已登录也不调用模型，重开清除活动和剧场记录', async () => {
+it('游客体验即使已登录也不调用模型，重开清除活动和剧场记录', async () => {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -21,6 +21,7 @@ it('评委试用即使已登录也不调用模型，重开清除活动和剧场�
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
   const w = mount(Journey, { global: { plugins: [router] } })
+  expect(w.text()).toContain('游客体验 · 本地模拟')
   expect(w.text()).toContain('第 1 / 3 步')
   await w.get('select').setValue('心理社团招新')
   expect(w.get('.reef-head h2').text()).toBe('心理社团招新')

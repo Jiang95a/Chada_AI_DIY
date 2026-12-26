@@ -56,7 +56,7 @@ async function check() {
 </script>
 <template>
   <details class="model-check">
-    <summary>答辩前检查 · 在线模型</summary>
+    <summary>AI 服务检测</summary>
     <p>
       只发送固定的读书会招新需求和虚构宿舍对白，不读取本页输入，不创建项目。最多发起两次智能体请求，可能产生费用和服务端会话记录。
     </p>

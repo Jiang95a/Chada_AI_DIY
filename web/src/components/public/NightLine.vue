@@ -227,11 +227,11 @@ function select(i: number) {
         </div>
         <RouterLink :to="stop.url" class="enter">{{ stop.action }} ↗</RouterLink>
       </div>
-      <RouterLink class="prime" to="/experience?demo=1">3 分钟答辩体验 →</RouterLink>
+      <RouterLink class="prime" to="/experience?demo=1">开始探索 →</RouterLink>
     </div>
     <div class="links">
       <RouterLink :to="`/campus?line=${stop.line}`">本站活动</RouterLink
-      ><RouterLink to="/campus">全部校园活动</RouterLink><a href="#island">探索 3D 海岛 ↓</a>
+      ><RouterLink to="/campus">全部校园活动</RouterLink><RouterLink to="/#island">探索 3D 海岛 ↓</RouterLink>
     </div>
   </section>
 </template>

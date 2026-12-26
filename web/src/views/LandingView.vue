@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
-import { RouterLink } from 'vue-router'
+import { RouterLink, useRoute } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import TracePulseCard from '@/components/public/TracePulseCard.vue'
 import { listPublicActivities, type PublicActivitySummary } from '@/services/public'
@@ -10,6 +10,7 @@ import NightLine from '@/components/public/NightLine.vue'
 import IslandStage from '@/components/public/IslandStage.vue'
 import { coverForProject, uniqueCoversForProjects } from '@/utils/projectCover'
 
+const route = useRoute()
 const night = ref(false)
 const paused = ref(false)
 const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)')
@@ -128,7 +129,13 @@ onMounted(() => {
 <template>
   <main class="landing-page">
     <NightLine />
-    <section id="island" class="coast" :class="{ night, paused: paused || reduced }" data-enter>
+    <section
+      v-if="route.hash === '#island'"
+      id="island"
+      class="coast"
+      :class="{ night, paused: paused || reduced }"
+      data-enter
+    >
       <div class="sky" aria-hidden="true">
         <div class="disc"></div>
         <template v-if="night"
@@ -189,12 +196,11 @@ onMounted(() => {
               </button>
             </div>
           </div>
-          <h1>让每次参与，<br />都留下一点<em>回响</em>。</h1>
-          <p>在校园里找到一场适合自己的活动。也可以和 AI 一起设计活动，发布前，先用四种参与方式试走一遍。</p>
+          <h2 class="island-title">沿着海岸，<br />找到你的<em>下一站</em>。</h2>
+          <p>选一处地标，去小屋练习对话，到灯塔寻找支持，或在码头回看自己的轨迹。</p>
           <div class="actions">
-            <RouterLink class="prime" to="/experience"
-              >体验报名沙盘 <Icon name="arrow-right" :size="19" /></RouterLink
-            ><RouterLink to="/campus">发现校园活动</RouterLink>
+            <RouterLink class="prime" to="/experience">体验报名沙盘 <Icon name="arrow-right" :size="19" /></RouterLink
+            ><RouterLink to="/">返回夜行线 ↑</RouterLink>
           </div>
         </div>
         <IslandStage class="map" :night="night" :paused="paused || reduced" />
@@ -334,19 +340,19 @@ onMounted(() => {
   z-index: 1;
   animation: land 0.7s ease-out both;
 }
-h1,
+.island-title,
 h2,
 p {
   margin: 0;
 }
-h1 {
+.island-title {
   font-size: clamp(36px, 4.4vw, 70px);
   font-weight: 700;
   line-height: 1.24;
   letter-spacing: -0.055em;
   margin: 25px 0;
 }
-h1 em {
+.island-title em {
   color: #087e7b;
   font-style: normal;
 }
@@ -568,7 +574,7 @@ h2 {
   .hero-copy {
     text-align: center;
   }
-  h1 {
+  .island-title {
     font-size: clamp(34px, 8.3vw, 50px);
     margin: 12px 0 18px;
   }
