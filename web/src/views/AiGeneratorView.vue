@@ -7,6 +7,9 @@ import { useToast } from '@/composables/useToast'
 import { useProjectStore } from '@/stores/projects'
 import { askAgent, extractJson, PLAN_SYSTEM_EXTRA, probeAgent } from '@/services/agent'
 import { buildPlanPrompt, localDoc, normalizePlan, parsePlanFromText, planToDoc } from '@/services/planner'
+import type { AgentReply } from '@/services/agent'
+import { hasCareWords } from '@/services/traceParser'
+import WorkflowReceipt from '@/components/studio/WorkflowReceipt.vue'
 import type { Doc } from '@/types/editor'
 
 const EXAMPLES = [
@@ -38,6 +41,9 @@ const toast = useToast()
 const projectStore = useProjectStore()
 
 const prompt = ref('')
+const replyInfo = ref<AgentReply>()
+const sourcePrompt = ref('')
+const fallback = ref('')
 const busy = ref(false)
 const step = ref('')
 const errorText = ref('')
@@ -66,7 +72,7 @@ async function refreshStatus(): Promise<void> {
     statusLabel.value = model ? `AI 在线 · ${model}` : 'AI 在线'
   } else {
     status.value = 'offline'
-    statusLabel.value = '本地规则可用'
+    statusLabel.value = health.health?.ok ? '模型未配置 · 本地规则可用' : '本地规则可用'
   }
 }
 
@@ -84,6 +90,7 @@ function guessType(text: string): string {
 }
 
 async function generate(): Promise<void> {
+  if (busy.value) return
   const text = prompt.value.trim()
   if (!text) {
     errorText.value = '请先描述你要办什么活动'
@@ -91,15 +98,30 @@ async function generate(): Promise<void> {
     return
   }
 
+  sourcePrompt.value = text
+  replyInfo.value = undefined
+  fallback.value = ''
+  result.value = null
+  if (hasCareWords(text)) {
+    errorText.value = '已暂停生成。如果你或身边的人正面临危险，请立即联系当地急救服务或身边可信任的人。'
+    return
+  }
   busy.value = true
   errorText.value = ''
-  result.value = null
   try {
-    if (status.value === 'unknown') await refreshStatus()
+    if (status.value !== 'online') {
+      step.value = '正在检查智能体连接…'
+      await refreshStatus()
+    }
     if (status.value === 'online') {
       step.value = '正在规划页面结构与组件…'
       try {
         const reply = await askAgent(buildPlanPrompt(text), { systemExtra: PLAN_SYSTEM_EXTRA })
+        if (reply.flags.includes('crisis_intercepted')) {
+          errorText.value = reply.reply || '已暂停生成，请优先寻求身边可信任的人和专业支持。'
+          return
+        }
+        replyInfo.value = reply
         const json = extractJson(reply.reply)
         const plan = normalizePlan(json) ?? parsePlanFromText(reply.reply)
         if (plan) {
@@ -114,14 +136,18 @@ async function generate(): Promise<void> {
           }
           return
         }
-        toast.pushToast('智能体没有返回可解析结构，已使用本地规则', 'warn')
+        fallback.value = '智能体未返回可用页面，改用本地模板'
       } catch (error) {
         status.value = 'offline'
+        statusLabel.value = '本地规则可用'
+        fallback.value = '智能体调用失败，改用本地模板'
         const message = error instanceof Error ? error.message : '智能体调用失败'
         toast.pushToast(`${message}，已切换到本地规则`, 'warn')
       }
     }
 
+    if (!fallback.value)
+      fallback.value = statusLabel.value.includes('未配置') ? '模型未配置，使用本地模板' : '未连接智能体，使用本地模板'
     step.value = '正在匹配心晴活动模板…'
     const local = localDoc(text)
     result.value = {
@@ -144,10 +170,10 @@ async function createFromResult(): Promise<void> {
   step.value = '正在创建项目…'
   try {
     const doc = result.value.doc
-    const title = doc.title?.trim() || prompt.value.trim().slice(0, 24) || '未命名活动'
+    const title = doc.title?.trim() || sourcePrompt.value.slice(0, 24) || '未命名活动'
     const project = await projectStore.createProjectRemote({
       title,
-      type: guessType(prompt.value),
+      type: guessType(sourcePrompt.value),
       org: doc.meta.org,
       document: doc,
     })
@@ -238,7 +264,14 @@ onMounted(async () => {
         </section>
 
         <aside class="ai-builder-side">
-          <article class="ai-guide-card">
+          <WorkflowReceipt
+            v-if="result"
+            :doc="result.doc"
+            :reply="replyInfo"
+            :fallback="fallback"
+            @apply="result.doc.pages = $event"
+          />
+          <article v-else class="ai-guide-card">
             <span class="ai-guide-kicker">生成流程</span>
             <h2>AI 会准备什么</h2>
             <ol>
@@ -283,9 +316,16 @@ onMounted(async () => {
           </article>
         </div>
         <footer>
-          <span>{{ result.note }}</span>
+          <span
+            >{{ result.note }}{{ prompt.trim() !== sourcePrompt ? ' · 输入已修改，请重新生成以更新草稿' : '' }}</span
+          >
           <button type="button" @click="generate"><Icon name="refresh" :size="14" />换一个方案</button>
-          <button class="ai-result-create" type="button" :disabled="busy" @click="createFromResult">
+          <button
+            class="ai-result-create"
+            type="button"
+            :disabled="busy || prompt.trim() !== sourcePrompt"
+            @click="createFromResult"
+          >
             <Icon name="arrow-right" :size="15" />{{ busy ? '创建中…' : '创建项目并进入编辑器' }}
           </button>
         </footer>

@@ -33,7 +33,17 @@ export interface AgentToolCall {
   result: string
 }
 
+export interface ExecutionReport {
+  retrieval: 'matched' | 'empty' | 'disabled' | 'failed' | 'skipped'
+  model_calls: number
+  preparation_ms: number
+  graph_ms: number
+  review_ms: number
+  document_ready: boolean
+}
+
 export interface AgentReply {
+  execution?: ExecutionReport
   threadId: string
   reply: string
   latencyMs: number
@@ -66,8 +76,11 @@ export async function probeAgent(timeoutMs = 1800): Promise<{
   error?: string
 }> {
   try {
-    const data = readData<{ ok?: boolean }>(await apiRequest('/ai/agent/health', { method: 'GET' }, { timeoutMs }))
-    const health: AgentHealth = { ok: Boolean(data.ok) }
+    const data = readData<{ ok?: boolean; configured?: boolean }>(
+      await apiRequest('/ai/agent/health', { method: 'GET' }, { timeoutMs })
+    )
+    const health: AgentHealth = { ok: data.ok === true }
+    if (data.configured === false) return { ok: false, health, error: '模型未配置' }
     return { ok: health.ok, health }
   } catch (error) {
     const message = toAgentError(error).message
@@ -103,9 +116,11 @@ export async function askAgent(
     tool_calls?: { name?: string; result?: string }[]
     rag_hits?: number
     flags?: string[]
+    execution?: ExecutionReport
   }>(raw)
 
   return {
+    execution: data.execution ?? undefined,
     threadId: data.thread_id ?? '',
     reply: (data.reply ?? '').trim(),
     latencyMs: data.latency_ms ?? 0,
@@ -359,10 +374,7 @@ export async function getProjectAiProposal(proposalId: string): Promise<AiProjec
   }
 }
 
-export async function applyProjectAiProposal(
-  proposalId: string,
-  baseRevision: number
-): Promise<AiProposalApplyResult> {
+export async function applyProjectAiProposal(proposalId: string, baseRevision: number): Promise<AiProposalApplyResult> {
   let raw: unknown
   try {
     raw = await apiRequest(`/ai/proposals/${encodeURIComponent(proposalId)}/apply`, {

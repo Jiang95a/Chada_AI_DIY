@@ -75,6 +75,29 @@ describe('心晴模板与 AI 生成页面', () => {
     wrapper.unmount()
   })
 
+  it('无模型配置时只运行本地模板，关怀拦截不会产生草稿', async () => {
+    const fetch = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ data: { ok: true, configured: false } }), {
+          headers: { 'Content-Type': 'application/json' },
+        })
+    )
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = await mountAt('/ai')
+    const input = wrapper.get('textarea')
+    await input.setValue('社团招新报名')
+    await wrapper.get('.ai-composer-actions button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.receipt').text()).toContain('模型未配置')
+    expect(wrapper.get('.receipt').text()).not.toContain('模型 1 次')
+    await input.setValue('我不想活了')
+    await wrapper.get('.ai-composer-actions button').trigger('click')
+    expect(wrapper.find('.ai-result').exists()).toBe(false)
+    expect(wrapper.text()).toContain('已暂停生成')
+    expect(JSON.stringify(fetch.mock.calls)).not.toContain('/ai/chat')
+    wrapper.unmount()
+  })
+
   it('场景卡片会把示例需求填入大输入框', async () => {
     const wrapper = await mountAt('/ai')
     const scenes = wrapper.findAll('.ai-scene-grid button')

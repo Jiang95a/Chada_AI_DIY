@@ -89,14 +89,25 @@ public class AiService {
         }
     }
 
-    /** 探活：GET {agent}/health，失败返回 false 而不抛异常。 */
-    public boolean agentAlive() {
+    /** 仅公开生成所需的能力位，避免泄露内网地址、数据库配置或密钥。 */
+    public Map<String, Object> capabilities() {
         try {
             JsonNode body = agentClient.get().uri("/health").retrieve().body(JsonNode.class);
-            return body != null && body.path("ok").asBoolean(false);
-        } catch (Exception ex) {
-            return false;
+            if (body != null && body.path("ok").asBoolean(false)) {
+                JsonNode configured = body.path("llm").path("key_configured");
+                if (configured.isBoolean()) {
+                    return Map.of("ok", true, "configured", configured.booleanValue());
+                }
+                return Map.of("ok", true);
+            }
+        } catch (RestClientException ex) {
+            log.debug("智能体探活失败: {}", ex.getClass().getSimpleName());
         }
+        return Map.of("ok", false);
+    }
+
+    public boolean agentAlive() {
+        return Boolean.TRUE.equals(capabilities().get("ok"));
     }
 
     /** 海报解析统一经业务后端转发，前端不再直连 8000。 */

@@ -45,7 +45,7 @@ public class AiController {
 
     @GetMapping("/agent/health")
     public ApiResponse.Envelope<Map<String, Object>> agentHealth() {
-        return ApiResponse.ok(Map.of("ok", aiService.agentAlive()));
+        return ApiResponse.ok(aiService.capabilities());
     }
 
     @PostMapping("/poster/extract")

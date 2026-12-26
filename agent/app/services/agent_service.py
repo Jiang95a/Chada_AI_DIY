@@ -33,7 +33,7 @@ from langgraph.graph import END, START, StateGraph
 from app.core.config import get_settings
 from app.core.guard import crisis_reply, is_crisis, sanitize_system_extra, screen_input, screen_output
 from app.core.prompts import build_system_prompt
-from app.schemas.chat_schema import ChatResponse, ToolCallTrace
+from app.schemas.chat_schema import ChatResponse, ExecutionReport, ToolCallTrace
 from app.services import audit
 from app.services.llm_client import build_llm
 from app.services.memory.chat_history import get_history
@@ -174,8 +174,8 @@ def _prepare_messages(
     message: str,
     system_extra: str | None,
     thread_id: str,
-) -> tuple[list[AnyMessage], list[str], int]:
-    """拼本轮要发给模型的完整消息列表，并返回（消息, 命中的护栏规则, 检索命中数）。
+) -> tuple[list[AnyMessage], list[str], int, str]:
+    """拼本轮要发给模型的完整消息列表，并返回（消息, 命中的护栏规则, 检索命中数, 检索状态）。
 
     顺序很重要：人设 -> 参考资料 -> 历史 -> 本轮问题。
     参考资料放在历史前面，是因为它描述的是"世界"，不是"对话"；
@@ -190,19 +190,24 @@ def _prepare_messages(
     messages: list[AnyMessage] = [SystemMessage(content=build_system_prompt(guard.text))]
 
     hits = 0
+    retrieval = "disabled"
     if settings.rag_enabled:
         try:
             kb_text, matched = knowledge_message(message)
+            retrieval = "empty"
         except Exception as exc:  # noqa: BLE001 - 检索挂了也不能让对话挂
             logger.warning("RAG 检索失败，本轮不带资料：%s", exc)
             kb_text, matched = "", []
+            retrieval = "failed"
         if kb_text:
             messages.append(SystemMessage(content=kb_text))
             hits = len(matched)
+            if hits:
+                retrieval = "matched"
 
     messages.extend(_history_to_messages(thread_id))
     messages.append(HumanMessage(content=message))
-    return messages, flags, hits
+    return messages, flags, hits, retrieval
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +254,8 @@ def chat(
     llm = build_llm(temperature=temperature) if temperature is not None else None
     graph = _make_graph(llm, streaming=False)
 
-    messages, flags, rag_hits = _prepare_messages(message, system_extra, tid)
+    messages, flags, rag_hits, retrieval = _prepare_messages(message, system_extra, tid)
+    prepared = time.perf_counter()
 
     try:
         result = graph.invoke({"messages": messages}, config={"recursion_limit": RECURSION_LIMIT})
@@ -265,6 +271,7 @@ def chat(
         )
         raise
 
+    generated = time.perf_counter()
     full: list[AnyMessage] = result["messages"]
     fresh = full[len(messages):]                 # 本轮新增的（工具消息 + AI 回复）
     reply = _extract_reply(fresh) or _extract_reply(full)
@@ -286,6 +293,7 @@ def chat(
     # 缺 id / slug / theme / meta 的话，用户点「采用」时会被 schema 校验打回 422。
     # 不是方案的回复（普通问答）原样返回，一个字都不动。
     reply, document_notes, document = upgrade_reply(reply)
+    reviewed = time.perf_counter()
     if document_notes:
         logger.info("本轮回复已补齐为完整 PageDocument（%d 处）：%s", len(document_notes), document_notes)
 
@@ -309,6 +317,14 @@ def chat(
         flags=flags,
         rag_hits=rag_hits,
         document=document,
+        execution=ExecutionReport(
+            retrieval=retrieval,
+            model_calls=sum(isinstance(item, AIMessage) for item in fresh),
+            preparation_ms=int((prepared - started) * 1000),
+            graph_ms=int((generated - prepared) * 1000),
+            review_ms=int((reviewed - generated) * 1000),
+            document_ready=document is not None,
+        ),
     )
 
 
@@ -348,7 +364,7 @@ def stream_chat(
 
     graph = _make_graph(None, streaming=True)
 
-    messages, flags, _rag_hits = _prepare_messages(message, system_extra, tid)
+    messages, flags, _rag_hits, _retrieval = _prepare_messages(message, system_extra, tid)
 
     collected: list[str] = []
     started = time.perf_counter()

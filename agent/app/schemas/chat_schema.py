@@ -35,7 +35,18 @@ class ToolCallTrace(BaseModel):
     result: str = ""
 
 
+class ExecutionReport(BaseModel):
+    """本轮执行指标，不包含提示词、检索正文或工具参数。"""
+    retrieval: Literal['disabled', 'failed', 'empty', 'matched', 'skipped']
+    model_calls: int = Field(ge=0)
+    preparation_ms: int = Field(ge=0)
+    graph_ms: int = Field(ge=0)
+    review_ms: int = Field(ge=0)
+    document_ready: bool
+
+
 class ChatResponse(BaseModel):
+    execution: ExecutionReport | None = None
     thread_id: str
     reply: str
     tool_calls: list[ToolCallTrace] = Field(default_factory=list)
