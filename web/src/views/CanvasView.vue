@@ -409,6 +409,13 @@ async function create() {
         <p role="status">{{ info }}</p>
         <template v-if="proposal"
           ><small>{{ proposal.summary }}</small>
+          <ol class="plan-stages" aria-label="本次生成记录">
+            <li v-for="stage in proposal.stages" :key="stage.name">
+              <strong>{{ stage.name }}</strong>
+              <small v-if="Number.isFinite(stage.ms)">{{ stage.ms }} ms</small>
+              <span>{{ stage.detail }}</span>
+            </li>
+          </ol>
           <div class="diff">
             <div v-for="(d, i) in [current, proposal.doc]" :key="i">
               <b>{{ i ? '候选方案' : '原方案' }}</b
@@ -696,6 +703,28 @@ select {
   font-size: 13px;
   color: #fff1cd;
   padding: 5px 16px;
+}
+.plan-stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+}
+.plan-stages li {
+  border-top: 3px solid #237568;
+  padding: 12px;
+  background: #eaf1e9;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.plan-stages small {
+  margin-left: 8px;
+  color: #375861;
+}
+.plan-stages span {
+  display: block;
+  margin-top: 6px;
 }
 .studio-dialog {
   position: fixed;

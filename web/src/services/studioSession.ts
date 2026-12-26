@@ -29,7 +29,7 @@ export function useStudioSession() {
     dirty = ref(false),
     aiBusy = ref(false)
   const fileRef = shallowRef<BoardRecord>()
-  const proposal = shallowRef<{ doc: Doc; summary: string }>()
+  const proposal = shallowRef<{ doc: Doc; summary: string; stages: { name: string; detail: string; ms: number }[] }>()
   const history = shallowRef<Snapshot[]>([]),
     cursor = ref(-1)
   let version = 0,
@@ -176,16 +176,40 @@ export function useStudioSession() {
       const reply = await askAgent(prompt, { systemExtra: PLAN_SYSTEM_EXTRA })
       if (closed || version !== id) return
       if (token !== getAccessToken()) throw Error()
-      if (reply.flags.length || !reply.execution?.model_calls) throw Error()
+      const report = reply.execution
+      if (reply.flags.length || !report || !Number.isInteger(report.model_calls) || report.model_calls < 1)
+        throw Error()
       const parsed = normalizePlan(extractJson(reply.reply))
       if (!parsed) throw Error()
       const doc = planToDoc(parsed)
       if (hasCareWords(doc.title)) throw Error()
       const safe = readBoard(encodeStudioFile({ ...bundle(), doc, title: doc.title, accepted: false })).doc
       if (!safe) throw Error()
+      const retrieval = {
+        matched: `带入 ${reply.ragHits} 条资料`,
+        failed: '检索失败',
+        empty: '未命中资料',
+        skipped: '未执行检索',
+        disabled: '知识库未启用',
+      }[report.retrieval]
+      // 只保留展示所需的计数和工具名，不把工具返回内容写进画布。
       proposal.value = {
         doc: safe,
-        summary: `模型 ${reply.execution.model_calls} 次 · ${reply.latencyMs} ms · 参考资料 ${reply.ragHits} 条`,
+        summary: `本次生成 · 服务端耗时 ${reply.latencyMs} ms`,
+        stages: [
+          { name: '上下文准备', detail: retrieval || '未报告检索状态', ms: report.preparation_ms },
+          {
+            name: '规划与工具',
+            detail:
+              `模型 ${report.model_calls} 次 · 工具 ${reply.toolCalls.length} 次 ${reply.toolCalls.map((t) => t.name).join(' → ')}`.trim(),
+            ms: report.graph_ms,
+          },
+          {
+            name: '输出检查',
+            detail: report.document_ready ? '已返回完整文档' : '前端按方案组装',
+            ms: report.review_ms,
+          },
+        ],
       }
       info.value = '方案已返回，待你确认'
     } catch {
