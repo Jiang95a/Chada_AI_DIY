@@ -6,11 +6,11 @@ import { examplePages } from '@/services/rehearsal'
 import { localDoc } from '@/services/planner'
 import PlanPanel from '@/components/studio/PlanPanel.vue'
 import TheatreJourney from '@/components/TheatreJourney.vue'
-const tabs = ['活动沙盘', '情景剧场', '成长图'] as const
+const tabs = ['报名沙盘', '情景剧场', '成长图'] as const
 const route = useRoute()
 const router = useRouter()
 const tab = computed<(typeof tabs)[number]>({
-  get: () => (route.query.visit === 'theatre' ? '情景剧场' : route.query.visit === 'map' ? '成长图' : '活动沙盘'),
+  get: () => (route.query.visit === 'theatre' ? '情景剧场' : route.query.visit === 'map' ? '成长图' : '报名沙盘'),
   set: (name) => {
     if (tab.value === name) return
     const visit = name === '情景剧场' ? 'theatre' : name === '成长图' ? 'map' : undefined
@@ -58,7 +58,7 @@ function resetSession() {
 watch(demoMode, resetSession)
 function restart() {
   resetSession()
-  tab.value = '活动沙盘'
+  tab.value = '报名沙盘'
 }
 </script>
 <template>
@@ -88,11 +88,11 @@ function restart() {
       :offline-demo="demoMode"
       :club="!demoMode && route.query.scene === 'club'"
       @explored="explored = $event"
-      v-show="tab !== '活动沙盘'"
+      v-show="tab !== '报名沙盘'"
       :map-open="tab === '成长图'"
       @navigate="tab = $event"
     />
-    <section v-show="tab === '活动沙盘'">
+    <section v-show="tab === '报名沙盘'">
       <div v-if="demoMode" class="builder">
         <label
           >活动草稿
@@ -125,7 +125,7 @@ function restart() {
       <RouterLink v-else to="/">返回校园 →</RouterLink>
     </div>
     <p>
-      体验记录仅在本页保留，刷新即重置。<span v-if="tab === '活动沙盘'">自己的活动可在编辑器中打开「沙盘」检查。</span>
+      体验记录仅在本页保留，刷新即重置。<span v-if="tab === '报名沙盘'">自己的活动可在编辑器中打开「沙盘」检查。</span>
     </p>
   </main>
 </template>

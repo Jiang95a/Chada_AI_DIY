@@ -25,6 +25,32 @@ async function open() {
   await flushPromises()
   return w
 }
+it.each([
+  ['我想办一场校园短片放映夜', 'AI 工坊'],
+  ['打开 AI 创作画布', 'AI 工坊'],
+  ['设计电影放映夜的报名表', 'AI 工坊'],
+  ['参加校园短片放映夜', '校园图书馆'],
+  ['画一张放映夜海报', '创意工作室'],
+  ['看看我的活动记录', '记忆博物馆'],
+  ['去深夜放映厅看海报', '深夜放映厅'],
+])('屿鲸按任务指路 %s', (input, name) => {
+  expect(places[locate(input)]?.name).toBe(name)
+})
+it('完整一圈中车厢与所有浮岛边缘保持净空', () => {
+  const map = campus()
+  const cabin = map.group.getObjectByName('campus-cabin')!
+  let closest = Infinity
+  for (let frame = 0; frame < 550; frame++) {
+    map.animate(frame / 10)
+    for (const island of map.islands) {
+      closest = Math.min(
+        closest,
+        Math.hypot(cabin.position.x - island.position.x, cabin.position.z - island.position.z)
+      )
+    }
+  }
+  expect(closest).toBeGreaterThan(2.09 + 0.72)
+})
 it('七座浮岛、十四个物件锚点和屿鲸均可独立构建', () => {
   const map = campus()
   expect(map.islands).toHaveLength(7)

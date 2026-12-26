@@ -83,7 +83,7 @@ it('AI 候选不自动写稿，丢弃后原稿保持不变', async () => {
     }),
     flags: [],
     threadId: 't',
-    toolCalls: [],
+    toolCalls: [{ name: 'lookup', result: '非公开正文' }],
     latencyMs: 42,
     ragHits: 0,
     execution: {
@@ -98,6 +98,10 @@ it('AI 候选不自动写稿，丢弃后原稿保持不变', async () => {
   vi.mocked(askAgent).mockResolvedValue(response)
   await s.generate()
   expect(s.proposal.value?.doc.title).toBe('光影展')
+  expect(s.proposal.value?.stages.map((stage) => stage.ms)).toEqual([3, 35, 4])
+  expect(s.proposal.value?.stages[0]?.detail).toBe('未命中资料')
+  expect(s.proposal.value?.stages[1]?.detail).toContain('lookup')
+  expect(JSON.stringify(s.proposal.value)).not.toContain('非公开正文')
   expect(s.current.value).toBe(old)
   s.cancel()
   expect(s.current.value).toBe(old)

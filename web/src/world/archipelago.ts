@@ -112,10 +112,25 @@ export function campus() {
     mesh.position.set(back ? (i - 1) * 6 : (i - 4.5) * 5.7, back ? 1.1 : -0.4, back ? -4 : 3.4)
     group.add(mesh)
   })
-  const order = [0, 1, 2, 6, 5, 4, 3, 0]
-  for (let i = 1; i < order.length; i++) {
-    const a = islands[order[i - 1]!]!.position.clone().add(new T.Vector3(0, 0.15, 1.85)),
-      b = islands[order[i]!]!.position.clone().add(new T.Vector3(0, 0.15, 1.85))
+  // 岛台半径 2.09，车厢半对角约 0.72。转向段从外侧绕过两端的岛台。
+  const stops = islands.map((m) => m.position.clone().add(new T.Vector3(0, 0.45, 3.1)))
+  const bend = (index: number, x: number) => stops[index]!.clone().setX(x)
+  const track = [
+    stops[0]!,
+    stops[1]!,
+    stops[2]!,
+    bend(2, 11.65),
+    bend(6, 11.65),
+    stops[6]!,
+    stops[5]!,
+    stops[4]!,
+    stops[3]!,
+    bend(3, -11.65),
+    bend(0, -11.65),
+  ]
+  for (let i = 0; i < track.length; i++) {
+    const a = track[i]!,
+      b = track[(i + 1) % track.length]!
     const curve = new T.QuadraticBezierCurve3(
       a,
       a
@@ -128,6 +143,7 @@ export function campus() {
     group.add(new T.Line(new T.BufferGeometry().setFromPoints(curve.getPoints(24)), cable))
   }
   const cabin = new T.Group()
+  cabin.name = 'campus-cabin'
   group.add(cabin)
   for (const [y, w, h, c] of [
     [-0.18, 0.09, 0.4, 0x1d2440],
@@ -138,6 +154,28 @@ export function campus() {
     const m = new T.Mesh(new T.BoxGeometry(w, h, w * 0.8), new T.MeshStandardMaterial({ color: c }))
     m.position.y = y
     cabin.add(m)
+  }
+  // 前后窗立柱、轮架和暖色车灯随车厢整体运动。
+  const trim = new T.MeshStandardMaterial({ color: 0xffdf99, emissive: 0x573013 })
+  const frame = new T.MeshStandardMaterial({ color: 0x253959 })
+  const brace = new T.Mesh(new T.BoxGeometry(0.3, 0.06, 0.12), frame)
+  brace.position.set(0, -0.04, 0)
+  cabin.add(brace)
+  for (const side of [-1, 1]) {
+    const roller = new T.Mesh(new T.CylinderGeometry(0.09, 0.09, 0.16, 12), frame)
+    roller.rotation.x = Math.PI / 2
+    roller.position.set(side * 0.12, 0.04, 0)
+    cabin.add(roller)
+    for (const x of [-0.44, 0, 0.44]) {
+      const post = new T.Mesh(new T.BoxGeometry(0.05, 0.44, 0.05), trim)
+      post.position.set(x, -0.65, side * 0.413)
+      cabin.add(post)
+      if (x !== 0) {
+        const lamp = new T.Mesh(new T.SphereGeometry(0.055, 8, 6), trim)
+        lamp.position.set(x, -1, side * 0.4)
+        cabin.add(lamp)
+      }
+    }
   }
   const clouds = Array.from({ length: 8 }, (_, i) => {
     const cloud = new T.Group()
@@ -157,6 +195,7 @@ export function campus() {
   return {
     group,
     islands,
+    cable,
     animate(t: number) {
       cabin.position.copy(path.getPointAt((0.16 + t / 55) % 1))
       cabin.rotation.z = Math.sin(t * 2) * 0.05

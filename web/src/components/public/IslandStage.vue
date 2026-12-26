@@ -12,7 +12,7 @@ const stillPoints = [
 ]
 const points = ref(stillPoints)
 const pins = [
-  ['活动沙盘', '/experience'],
+  ['报名沙盘', '/experience'],
   ['心理资源', '/resources'],
   ['我的轨迹', '/trace'],
 ] as const
