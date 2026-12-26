@@ -509,7 +509,9 @@ public class ProjectService {
         event.setProjectId(project.getId());
         event.setEventType(eventType);
         event.setPageId(pageId);
-        event.setMetadata(request.metadata());
+        // metadata is optional in the public API but activity_events.metadata is NOT NULL.
+        event.setMetadata(request.metadata() == null || request.metadata().isNull()
+                ? JsonUtil.mapper().createObjectNode() : request.metadata());
         miscMapper.insertEvent(event);
     }
 
