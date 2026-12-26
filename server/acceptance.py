@@ -249,7 +249,7 @@ def run(tmp, live):
             started = time.monotonic()
             response = http.request(method, base + path, headers=headers, json=body)
             elapsed = round((time.monotonic() - started) * 1000)
-            if path == "/ai/chat":
+            if path == "/ai/chat" and response.is_success:
                 timings.append(elapsed)
             print(
                 method,
