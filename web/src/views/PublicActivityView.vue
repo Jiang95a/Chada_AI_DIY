@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, provide, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import BlockView from '@/components/editor/BlockView.vue'
 import DynamicParticipation from '@/components/public/DynamicParticipation.vue'
@@ -8,10 +8,14 @@ import Icon from '@/components/ui/Icon.vue'
 import { FORM_CONTEXT } from '@/composables/formContext'
 import { useToast } from '@/composables/useToast'
 import { useEditorStore } from '@/stores/editor'
-import { useProjectStore } from '@/stores/projects'
+import { publicSamples } from '@/stores/projects'
 import { themeCssVars } from '@/utils/theme'
 import { parseDate } from '@/utils/misc'
-import { defaultActivityPrivacy, normalizeActivityPrivacy, type ActivityPrivacySettings } from '@/composables/useActivityPrivacy'
+import {
+  defaultActivityPrivacy,
+  normalizeActivityPrivacy,
+  type ActivityPrivacySettings,
+} from '@/composables/useActivityPrivacy'
 import {
   getPublicActivity,
   getPublicPrivacy,
@@ -26,7 +30,6 @@ import type { Doc } from '@/types/editor'
 
 const route = useRoute()
 const router = useRouter()
-const projectStore = useProjectStore()
 const editorStore = useEditorStore()
 const toast = useToast()
 const remoteDocument = ref<Doc | null>(null)
@@ -41,26 +44,36 @@ const hasSubmitted = ref(false)
 const feedbackChoice = ref('')
 const feedbackNote = ref('')
 const feedbackSaved = ref(false)
+const feedbackBusy = ref(false)
+let disposed = false
+onBeforeUnmount(() => {
+  disposed = true
+})
 const wantsContact = ref(false)
 const referralContact = ref('')
 const referralTime = ref('')
 const referralBusy = ref(false)
 
 const slug = computed(() => String(route.params.slug ?? ''))
-const project = computed(() => projectStore.getBySlug(slug.value))
-const fallbackDocument = computed(() => project.value?.document ?? editorStore.doc)
+const project = computed(() => publicSamples().find((item) => item.document.slug === slug.value))
+const fallbackDocument = computed(() => {
+  const cached = project.value
+  // A draft is not a published snapshot. Offline public previews are restricted to bundled samples.
+  if (!cached || cached.status !== 'published' || !['prj-heart-garden', 'prj-self-care-21'].includes(cached.id))
+    return null
+  return cached.document
+})
 const document = computed(
   () => remoteDocument.value ?? (publicState.value === 'offline' ? fallbackDocument.value : null)
 )
 const privacy = ref<ActivityPrivacySettings>(defaultActivityPrivacy())
-const organizer = computed(() => document.value?.meta.org || project.value?.document.meta.org || '校园心理社团')
+const organizer = computed(() => document.value?.meta.org || '校园活动组织者')
 const activityPhase = computed(() => {
   const start = parseDate(document.value?.meta.startAt ?? '')
   if (!start) return '开放参与'
   const now = Date.now()
   if (now < start) return '即将开始'
-  if (now < start + 3 * 60 * 60 * 1000) return '正在进行'
-  return '活动已结束'
+  return '已到开始时间'
 })
 const pages = computed(() => document.value?.pages ?? [])
 const currentPageId = ref('')
@@ -83,10 +96,7 @@ const hasFormBlock = computed(
 )
 const themeVars = computed(() => themeCssVars(document.value?.theme ?? editorStore.doc.theme))
 const shareUrl = computed(
-  () =>
-    project.value?.publicUrl ||
-    document.value?.published?.url ||
-    `${window.location.origin}/p/${document.value?.slug ?? slug.value}`
+  () => document.value?.published?.url || `${window.location.origin}/p/${document.value?.slug ?? slug.value}`
 )
 const unavailable = computed(() => {
   if (publicState.value === 'not-found') {
@@ -96,6 +106,8 @@ const unavailable = computed(() => {
       text: '请确认分享链接是否正确，或联系活动发布者重新发布。',
     }
   }
+  if (publicState.value === 'offline')
+    return { icon: 'cloud', title: '暂时无法连接活动服务', text: '未读取到已发布版本，请联网后重试。' }
   if (publicState.value === 'error') {
     return {
       icon: 'info',
@@ -121,6 +133,7 @@ function setAnswer(key: string, value: string | string[]): void {
 }
 
 function recordFormStarted(): void {
+  if (publicState.value !== 'ready') return
   const page = currentPage.value
   if (!page || !page.blocks.some((block) => ['form', 'radio', 'checkbox'].includes(block.type))) return
   if (formStartedPages.has(page.id)) return
@@ -170,21 +183,24 @@ function resetPage(): void {
 
 watch(document, resetPage, { immediate: true })
 
-onMounted(async () => {
+async function loadActivity() {
+  const requested = slug.value
+  publicState.value = 'loading'
   if (!slug.value) {
     publicState.value = 'not-found'
     return
   }
   try {
-    const result = await getPublicActivity(slug.value)
+    const result = await getPublicActivity(requested)
+    if (disposed) return
     remoteDocument.value = result.document
     remoteActivity.value = result.activity
-    publicState.value = 'ready'
     try {
-      privacy.value = normalizeActivityPrivacy(await getPublicPrivacy(slug.value))
+      privacy.value = normalizeActivityPrivacy(await getPublicPrivacy(requested))
     } catch {
-      // 隐私接口暂时不可用时仍展示活动，提交阶段由服务端再次校验。
+      privacy.value = defaultActivityPrivacy()
     }
+    if (!disposed) publicState.value = 'ready'
   } catch (error) {
     if (error instanceof ApiError && error.status === 0) {
       // 只有真正断网时才使用本地文档，避免把 404/未发布误显示成本地演示内容。
@@ -195,7 +211,8 @@ onMounted(async () => {
       publicState.value = 'error'
     }
   }
-})
+}
+onMounted(loadActivity)
 
 function isEmpty(value: string | string[] | undefined): boolean {
   if (value === undefined) return true
@@ -229,7 +246,7 @@ function validate(): boolean {
 }
 
 async function handleAction(action: any): Promise<void> {
-  if (!action) return
+  if (!action || submitting.value) return
   if (action.type === 'url' && action.url) {
     window.open(String(action.url), '_blank', 'noopener')
     return
@@ -242,7 +259,15 @@ async function handleAction(action: any): Promise<void> {
     return
   }
   if (action.type === 'submit') {
-    if (submitting.value) return
+    if (hasSubmitted.value) {
+      toast.pushToast('这次报名已提交，无需重复提交', 'info')
+      return
+    }
+    if (publicState.value !== 'ready') {
+      toast.pushToast('当前为预览或正在加载，不能提交报名', 'warn')
+      return
+    }
+    const activitySlug = slug.value
     if (privacy.value.consentRequired && !consentAccepted.value) {
       toast.pushToast('请先勾选表单上方的参与说明', 'warn')
       return
@@ -251,23 +276,27 @@ async function handleAction(action: any): Promise<void> {
       toast.pushToast('请先补全红色标记的必填项', 'warn')
       return
     }
-    const formBlock = currentPage.value?.blocks.find((block) => block.type === 'form')
+    const formBlock = currentPage.value?.blocks.find((block) => block.type === 'form' && !block.hidden)
     if (!formBlock || !currentPage.value) {
       toast.pushToast('当前页面没有可提交的表单', 'warn')
       return
     }
+    const pageId = currentPage.value.id
+    const snapshot = JSON.parse(JSON.stringify(answers))
     submitting.value = true
     try {
       if (privacy.value.consentRequired && !consentId.value) {
-        const consent = await recordConsent(slug.value, privacy.value.consentText)
+        const consent = await recordConsent(activitySlug, privacy.value.consentText)
+        if (disposed) return
         consentId.value = consent.consentId
       }
-      await submitForm(slug.value, {
-        pageId: currentPage.value.id,
+      await submitForm(activitySlug, {
+        pageId,
         formComponentId: formBlock.id,
-        answers,
+        answers: snapshot,
         privacy: privacy.value.consentRequired ? { consentId: consentId.value } : undefined,
       })
+      if (disposed) return
       const successPage = pages.value.find((page) => page.role === 'success')
       if (successPage) currentPageId.value = successPage.id
       formError.value = ''
@@ -285,11 +314,13 @@ async function handleAction(action: any): Promise<void> {
 }
 
 async function saveFeedback(): Promise<void> {
+  if (feedbackBusy.value || feedbackSaved.value) return
   if (!feedbackChoice.value) {
     toast.pushToast('先选择一个最接近的感受吧', 'warn')
     return
   }
   try {
+    feedbackBusy.value = true
     await submitActivityFeedback(slug.value, {
       choice:
         feedbackChoice.value === 'okay' ? 'neutral' : feedbackChoice.value === 'not-fit' ? 'unhelpful' : 'helpful',
@@ -299,11 +330,13 @@ async function saveFeedback(): Promise<void> {
     toast.pushToast('谢谢你的反馈', 'success')
   } catch (error) {
     toast.pushToast(error instanceof Error ? error.message : '反馈保存失败', 'warn')
+  } finally {
+    feedbackBusy.value = false
   }
 }
 
 async function submitReferral(): Promise<void> {
-  if (!wantsContact.value || referralBusy.value) return
+  if (!wantsContact.value || referralBusy.value || publicState.value !== 'ready') return
   referralBusy.value = true
   try {
     const result = await requestReferral(slug.value, {
@@ -328,7 +361,6 @@ function downloadCalendar(): void {
     toast.pushToast('活动还没有填写开始时间', 'warn')
     return
   }
-  const end = start + 90 * 60 * 1000
   const stamp = (time: number) => {
     const date = new Date(time)
     const pad = (value: number) => String(value).padStart(2, '0')
@@ -336,16 +368,24 @@ function downloadCalendar(): void {
       date.getMinutes()
     )}00`
   }
-  const escape = (value: string) => value.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,')
+  const escape = (value: string) =>
+    value
+      .replace(/\\/g, '\\\\')
+      .replace(/\r\n?|\n/g, '\\n')
+      .replace(/;/g, '\\;')
+      .replace(/,/g, '\\,')
   const ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//XinYu TongXing//Activity//CN',
     'BEGIN:VEVENT',
-    `UID:${slug.value}-${start}@xinyu`,
+    `UID:${encodeURIComponent(slug.value)}-${start}@xinyu`,
     `DTSTART:${stamp(start)}`,
-    `DTEND:${stamp(end)}`,
-    `SUMMARY:${escape(document.value?.title || '心晴活动')}`,
+    `DTSTAMP:${new Date()
+      .toISOString()
+      .replace(/[-:]/g, '')
+      .replace(/\.\d{3}Z$/, 'Z')}`,
+    `SUMMARY:${escape(document.value?.title || '校园活动')}`,
     `LOCATION:${escape(document.value?.meta.place || '')}`,
     `DESCRIPTION:${escape(shareUrl.value)}`,
     'END:VEVENT',
@@ -355,7 +395,7 @@ function downloadCalendar(): void {
   const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   link.href = url
-  link.download = `${document.value?.title || '心晴活动'}.ics`
+  link.download = `${document.value?.title || '校园活动'}.ics`
   link.click()
   URL.revokeObjectURL(url)
 }
@@ -363,7 +403,7 @@ function downloadCalendar(): void {
 async function shareActivity(): Promise<void> {
   try {
     if (navigator.share) {
-      await navigator.share({ title: document.value?.title ?? '心晴活动', url: shareUrl.value })
+      await navigator.share({ title: document.value?.title ?? '校园活动', url: shareUrl.value })
       return
     }
     await navigator.clipboard.writeText(shareUrl.value)
@@ -374,8 +414,8 @@ async function shareActivity(): Promise<void> {
 }
 
 function goBack(): void {
-  if (window.history.length > 1) router.back()
-  else void router.push('/projects')
+  if (window.history.state?.back) router.back()
+  else void router.push('/campus')
 }
 </script>
 
@@ -393,7 +433,7 @@ function goBack(): void {
             ><i><b /><b /></i><span>心屿同行</span></span
           >
         </div>
-        <button type="button" aria-label="分享活动" @click="shareActivity">
+        <button v-if="publicState === 'ready'" type="button" aria-label="分享活动" @click="shareActivity">
           <Icon name="external" :size="15" />分享
         </button>
       </header>
@@ -415,29 +455,23 @@ function goBack(): void {
         <Icon :name="unavailable.icon" :size="28" />
         <strong>{{ unavailable.title }}</strong>
         <p>{{ unavailable.text }}</p>
-        <RouterLink to="/projects">返回心晴运营台</RouterLink>
+        <button v-if="publicState === 'offline' || publicState === 'error'" @click="loadActivity">重新加载</button>
+        <RouterLink to="/campus">返回活动广场</RouterLink>
       </div>
     </div>
-    <p class="activity-preview-note">
+    <p v-if="document" class="activity-preview-note" role="status">
       公开活动 · {{ activityPhase }} ·
       {{
         remoteActivity?.status === 'published'
           ? '后端已发布'
           : project?.status === 'published'
-            ? '本地已发布'
+            ? '离线示例 · 不可提交'
             : '本地预览'
       }}
       <span v-if="submitting"> · 提交中...</span>
     </p>
-    <DynamicParticipation
-      v-if="document || publicState === 'error' || publicState === 'offline'"
-      :slug="slug"
-      :content-unavailable="publicState === 'error' || publicState === 'offline'"
-    />
-    <EchoNote
-      v-if="document || publicState === 'error' || publicState === 'offline'"
-      :slug="slug"
-    />
+    <DynamicParticipation v-if="document && publicState === 'ready'" :slug="slug" />
+    <EchoNote v-if="document && publicState === 'ready'" :slug="slug" />
     <section v-if="hasSubmitted" class="activity-feedback">
       <div>
         <span>活动后的轻量反馈</span>
@@ -454,17 +488,23 @@ function goBack(): void {
           :key="item.id"
           type="button"
           :class="{ 'is-active': feedbackChoice === item.id }"
+          :disabled="feedbackBusy || feedbackSaved"
           @click="feedbackChoice = item.id"
         >
           {{ item.label }}
         </button>
       </div>
-      <input v-model="feedbackNote" maxlength="160" placeholder="一句可选建议，不填写也可以" />
-      <button class="feedback-save" type="button" @click="saveFeedback">
-        <Icon name="check" :size="13" />{{ feedbackSaved ? '已记录' : '留下反馈' }}
+      <input
+        :disabled="feedbackBusy || feedbackSaved"
+        v-model="feedbackNote"
+        maxlength="160"
+        placeholder="一句可选建议，不填写也可以"
+      />
+      <button :disabled="feedbackBusy || feedbackSaved" class="feedback-save" type="button" @click="saveFeedback">
+        <Icon name="check" :size="13" />{{ feedbackSaved ? '已记录' : feedbackBusy ? '提交中…' : '留下反馈' }}
       </button>
     </section>
-    <aside class="activity-referral">
+    <aside v-if="publicState === 'ready'" class="activity-referral">
       <label class="referral-toggle">
         <input v-model="wantsContact" type="checkbox" />
         <span><strong>我希望有人联系我</strong><small>只提交你的联系意愿，不会包含活动回答内容。</small></span>
@@ -477,7 +517,7 @@ function goBack(): void {
         </button>
       </div>
     </aside>
-    <aside class="activity-safety-footer">
+    <aside v-if="document" class="activity-safety-footer">
       <div>
         <Icon name="users" :size="15" />
         <span

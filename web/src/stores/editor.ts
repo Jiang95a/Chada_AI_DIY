@@ -1,4 +1,5 @@
 import { computed, ref, watch } from 'vue'
+import { useAuthStore } from './auth'
 import { defineStore } from 'pinia'
 import type { Block, BlockType, Doc, DocMeta, DocPlan, Issue, Page, Suggestion, Theme } from '@/types/editor'
 import { auditDoc, summarize } from '@/services/quality'
@@ -17,9 +18,9 @@ function isDocLike(value: unknown): value is Doc {
   return typeof record.title === 'string' && Array.isArray(record.pages) && record.pages.length > 0
 }
 
-function restoreDoc(): Doc | null {
+function restoreDoc(key: string): Doc | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as { doc?: unknown }
     return normalizeDoc(parsed?.doc ?? parsed)
@@ -29,7 +30,9 @@ function restoreDoc(): Doc | null {
 }
 
 export const useEditorStore = defineStore('editor', () => {
-  const initial = restoreDoc()
+  const auth = useAuthStore()
+  const cacheKey = computed(() => `${STORAGE_KEY}:${auth.user?.id ? 'user:' + auth.user.id : 'guest'}`)
+  const initial = restoreDoc(cacheKey.value)
   const doc = ref<Doc>(initial ?? createDemoDoc())
   const currentPageId = ref<string>(doc.value.pages[0]?.id ?? '')
   const selectedBlockId = ref<string | null>(null)
@@ -44,6 +47,26 @@ export const useEditorStore = defineStore('editor', () => {
   let pendingSnapshot: string | null = null
   let historyTimer: number | undefined
   let saveTimer: number | undefined
+
+  watch(
+    cacheKey,
+    (key) => {
+      window.clearTimeout(historyTimer)
+      window.clearTimeout(saveTimer)
+      pendingSnapshot = null
+      activeProjectId.value = null
+      past.value = []
+      future.value = []
+      const restored = restoreDoc(key)
+      doc.value = restored ?? createDemoDoc()
+      currentPageId.value = doc.value.pages[0]?.id ?? ''
+      selectedBlockId.value = null
+      restoredFromStorage.value = !!restored
+      saving.value = false
+      savedAt.value = null
+    },
+    { flush: 'sync' }
+  )
 
   /* ----------------------------- 派生状态 ----------------------------- */
 
@@ -90,7 +113,7 @@ export const useEditorStore = defineStore('editor', () => {
     if (saveTimer !== undefined) window.clearTimeout(saveTimer)
     saveTimer = window.setTimeout(() => {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 1, doc: doc.value }))
+        localStorage.setItem(cacheKey.value, JSON.stringify({ v: 1, doc: doc.value }))
         savedAt.value = Date.now()
       } catch {
         /* 存储满了也不该阻断编辑 */
@@ -113,7 +136,7 @@ export const useEditorStore = defineStore('editor', () => {
   function mark(immediate = false): void {
     const snapshot = serialize()
     if (immediate) {
-      if (pendingSnapshot) pendingSnapshot = null
+      flushPending()
       if (historyTimer !== undefined) window.clearTimeout(historyTimer)
       commit(snapshot)
     } else {
@@ -159,7 +182,7 @@ export const useEditorStore = defineStore('editor', () => {
 
   function saveNow(): void {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ v: 1, doc: doc.value }))
+      localStorage.setItem(cacheKey.value, JSON.stringify({ v: 1, doc: doc.value }))
       savedAt.value = Date.now()
       saving.value = false
     } catch {
@@ -170,6 +193,8 @@ export const useEditorStore = defineStore('editor', () => {
   function loadDocument(projectId: string, next: Doc): void {
     const normalized = normalizeDoc(JSON.parse(JSON.stringify(next)) as unknown)
     if (!normalized) return
+    window.clearTimeout(historyTimer)
+    window.clearTimeout(saveTimer)
     activeProjectId.value = projectId
     doc.value = normalized
     currentPageId.value = normalized.pages.find((page) => page.role === 'home')?.id ?? normalized.pages[0]?.id ?? ''
@@ -473,7 +498,7 @@ export const useEditorStore = defineStore('editor', () => {
     future.value = []
     pendingSnapshot = null
     try {
-      localStorage.removeItem(STORAGE_KEY)
+      localStorage.removeItem(cacheKey.value)
     } catch {
       /* 忽略 */
     }

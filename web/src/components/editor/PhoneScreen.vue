@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, reactive, ref } from 'vue'
+import { computed, provide, reactive, ref, nextTick, watch, onMounted } from 'vue'
 import type { Block, BlockType, Page, Theme } from '@/types/editor'
 import BlockView from './BlockView.vue'
 import Icon from '@/components/ui/Icon.vue'
@@ -35,6 +35,9 @@ const emit = defineEmits<{
 }>()
 
 const isEdit = computed(() => props.mode === 'edit')
+const visibleBlocks = computed(() =>
+  isEdit.value ? props.page.blocks : props.page.blocks.filter((block) => !block.hidden)
+)
 const screenHeight = computed(() => Math.round(props.width * 2.166))
 const vars = computed(() => themeCssVars(props.theme))
 
@@ -55,6 +58,30 @@ function clearError(key: string): void {
 provide(FORM_CONTEXT, { answers, errors, setAnswer, clearError })
 
 const pageEl = ref<HTMLElement | null>(null)
+
+onMounted(() => {
+  if (isEdit.value) return
+  const home = props.pages.find((item) => item.role === 'home')
+  if (home && home.id !== props.page.id) emit('navigate', home.id)
+})
+
+watch(
+  () => props.page.id,
+  () => {
+    const viewport = pageEl.value?.parentElement
+    if (viewport) viewport.scrollTop = 0
+  },
+  { flush: 'post' }
+)
+
+watch(
+  () => props.selectedId,
+  (id) => {
+    if (isEdit.value && id && !dragId.value)
+      pageEl.value?.querySelector('.slot.is-selected')?.scrollIntoView?.({ block: 'nearest' })
+  },
+  { flush: 'post' }
+)
 
 function isEmpty(value: string | string[] | undefined): boolean {
   if (value === undefined) return true
@@ -89,6 +116,11 @@ function validate(): boolean {
 
 function submit(): void {
   if (!validate()) {
+    void nextTick(() => {
+      const first = pageEl.value?.querySelector<HTMLElement>('.is-error')
+      first?.scrollIntoView?.({ block: 'center' })
+      first?.focus({ preventScroll: true })
+    })
     emit('invalid')
     return
   }
@@ -187,7 +219,7 @@ defineExpose({ pageEl, submit })
             :style="{ background: page.bg || 'var(--page-bg)', minHeight: '100%' }"
             @click.self="select(null)"
           >
-            <div v-for="(block, index) in page.blocks" :key="block.id" class="slot-wrap">
+            <div v-for="(block, index) in visibleBlocks" :key="block.id" class="slot-wrap">
               <div
                 v-if="isEdit"
                 class="dropzone"
@@ -209,6 +241,11 @@ defineExpose({ pageEl, submit })
                   'slot--first': index === 0,
                 }"
                 :draggable="true"
+                tabindex="0"
+                role="group"
+                :aria-label="metaOf(block.type).label"
+                @keydown.enter.self.prevent="select(block.id)"
+                @keydown.space.self.prevent="select(block.id)"
                 @dragstart="onDragStart($event, block)"
                 @dragend="onDragEnd"
                 @dragover="onDragOver($event, index)"
@@ -258,7 +295,7 @@ defineExpose({ pageEl, submit })
                     <Icon name="trash" :size="13" />
                   </button>
                 </div>
-                <div class="slot__content">
+                <div class="slot__content" inert>
                   <BlockView :block="block" :theme="theme" :pages="pages" :share-url="shareUrl" mode="edit" />
                 </div>
               </div>
@@ -286,7 +323,7 @@ defineExpose({ pageEl, submit })
             <div v-if="isEdit && !page.blocks.length" class="canvas-empty">
               <Icon name="layers" :size="26" />
               <p class="canvas-empty__title">这页还是空的</p>
-              <p class="canvas-empty__hint">从左侧点一个组件，或者让它自己长出来</p>
+              <p class="canvas-empty__hint">打开组件库，选择要放在这里的内容。</p>
               <button type="button" class="btn btn--sm" @click="emit('requestPalette')">
                 <Icon name="plus" :size="13" /> 打开组件库
               </button>
@@ -559,6 +596,7 @@ defineExpose({ pageEl, submit })
   opacity: 1;
 }
 
+.slot:focus-within .slot__toolbar,
 .slot:hover .slot__toolbar,
 .slot.is-selected .slot__toolbar {
   opacity: 1;
@@ -629,5 +667,14 @@ defineExpose({ pageEl, submit })
   font-size: 11.5px;
   line-height: 1.6;
   margin-bottom: 4px;
+}
+@media (max-width: 1159px) {
+  .slot__toolbar .icon-btn {
+    width: 38px;
+    height: 40px;
+  }
+  .canvas-add {
+    min-height: 44px;
+  }
 }
 </style>

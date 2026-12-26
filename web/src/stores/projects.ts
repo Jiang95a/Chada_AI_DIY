@@ -13,6 +13,7 @@ import {
   type ProjectApiRecord,
 } from '@/services/projects'
 import { putDraft } from '@/services/draft'
+import { useAuthStore } from './auth'
 import { ApiError } from '@/services/http'
 import { loadTemplateDocument } from '@/services/templates'
 
@@ -43,8 +44,13 @@ interface CreateProjectInput {
 const STORAGE_KEY = 'diy-campus:projects:v1'
 const REMOTE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const LEGACY_DEMO_IDS = new Set(['prj-photo-club', 'prj-singing-vote', 'prj-reading-21', 'prj-volunteer-signup'])
-const LEGACY_DEMO_TITLE_PATTERN =
-  /光影摄影社|校园歌手大赛人气投票|21 天阅读打卡计划|迎新志愿者信息收集|第四届校园荧光夜跑|校学生会 2026 秋季招新/
+const exampleIds = new Set(['prj-heart-garden', 'prj-self-care-21', 'prj-mindful-club', 'prj-anonymous-box'])
+export function isLocalDraft(project: ProjectRecord) {
+  return project.id.startsWith('prj_') && !exampleIds.has(project.id)
+}
+export function publicSamples() {
+  return createSeedProjects().filter((p) => p.status === 'published')
+}
 
 function cloneDocument(document: Doc): Doc {
   return JSON.parse(JSON.stringify(document)) as Doc
@@ -89,7 +95,7 @@ function makeSeedProject(
 
 function createSeedProjects(): ProjectRecord[] {
   return [
-    makeSeedProject('prj-heart-garden', 'recruit', {
+    makeSeedProject('prj-heart-garden', 'signup', {
       title: '考试周心晴游园会',
       slug: 'heart-garden',
       org: '心屿心理协会',
@@ -122,7 +128,7 @@ function createSeedProjects(): ProjectRecord[] {
       coverTitle: '一起做有温度\n的校园心理活动',
       submissionCount: 0,
     }),
-    makeSeedProject('prj-anonymous-box', 'signup', {
+    makeSeedProject('prj-anonymous-box', 'question-box', {
       title: '匿名心事提问箱',
       slug: 'anonymous-box',
       org: '心屿心理协会',
@@ -136,9 +142,9 @@ function createSeedProjects(): ProjectRecord[] {
   ]
 }
 
-function restoreProjects(): ProjectRecord[] {
+function restoreProjects(key: string): ProjectRecord[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return createSeedProjects()
     const parsed = JSON.parse(raw) as Array<Partial<ProjectRecord>>
     if (!Array.isArray(parsed)) return createSeedProjects()
@@ -147,10 +153,12 @@ function restoreProjects(): ProjectRecord[] {
         if (typeof item.id === 'string' && LEGACY_DEMO_IDS.has(item.id)) return null
         const document = normalizeDoc(item.document)
         if (!document) return null
-        if (LEGACY_DEMO_TITLE_PATTERN.test(document.title)) return null
         return {
           id: typeof item.id === 'string' ? item.id : `project-${index + 1}`,
-          type: typeof item.type === 'string' ? item.type : '心理活动',
+          type: typeof item.type === 'string' ? item.type : '校园活动',
+          ...(typeof item.publicUrl === 'string' ? { publicUrl: item.publicUrl } : {}),
+          ...(typeof item.publicSlug === 'string' ? { publicSlug: item.publicSlug } : {}),
+          ...(typeof item.draftRevision === 'number' ? { draftRevision: item.draftRevision } : {}),
           status: (item.status ?? 'draft') as ProjectStatus,
           coverTone: typeof item.coverTone === 'string' ? item.coverTone : 'photo',
           coverCode: typeof item.coverCode === 'string' ? item.coverCode : 'ACTIVITY',
@@ -160,14 +168,31 @@ function restoreProjects(): ProjectRecord[] {
         } satisfies ProjectRecord
       })
       .filter((item): item is ProjectRecord => Boolean(item))
-    return restored.length ? restored : createSeedProjects()
+    return restored
   } catch {
     return createSeedProjects()
   }
 }
 
 export const useProjectStore = defineStore('projects', () => {
-  const projects = ref<ProjectRecord[]>(restoreProjects())
+  const auth = useAuthStore()
+  const key = computed(() => (auth.user?.id ? `${STORAGE_KEY}:user:${auth.user.id}` : `${STORAGE_KEY}:guest`))
+  const projects = ref<ProjectRecord[]>(restoreProjects(key.value))
+  let generation = 0,
+    listRevision = 0
+  watch(
+    key,
+    () => {
+      generation++
+      listRevision++
+      const reload = remoteLoading.value
+      remoteLoading.value = false
+      remoteError.value = ''
+      projects.value = restoreProjects(key.value)
+      if (reload && auth.user?.id) void loadProjects()
+    },
+    { flush: 'sync' }
+  )
   const remoteLoading = ref(false)
   const remoteError = ref('')
 
@@ -175,12 +200,12 @@ export const useProjectStore = defineStore('projects', () => {
     projects,
     (value) => {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
+        localStorage.setItem(key.value, JSON.stringify(value))
       } catch {
         /* localStorage 容量不足时不阻断编辑 */
       }
     },
-    { deep: true }
+    { deep: true, flush: 'sync' }
   )
 
   const projectCount = computed(() => projects.value.length)
@@ -212,27 +237,34 @@ export const useProjectStore = defineStore('projects', () => {
   }
 
   async function loadProjects(): Promise<void> {
+    const request = ++listRevision
     remoteLoading.value = true
     remoteError.value = ''
     try {
       const rows = await listProjectsApi({ page: 1, pageSize: 100, sort: 'updated_at' })
       // 后端成功返回时以后端数据为准；空数组也是有效结果，不能再回填本地示例项目。
-      projects.value = rows.filter((project) => !LEGACY_DEMO_TITLE_PATTERN.test(project.title)).map(fromApi)
+      if (request !== listRevision) return
+      const ids = new Set(rows.map((p) => p.id))
+      projects.value = [...projects.value.filter((p) => isLocalDraft(p) && !ids.has(p.id)), ...rows.map(fromApi)]
     } catch (error) {
-      remoteError.value = error instanceof Error ? error.message : '项目列表加载失败'
+      if (request === listRevision) remoteError.value = error instanceof Error ? error.message : '项目列表加载失败'
     } finally {
-      remoteLoading.value = false
+      if (request === listRevision) remoteLoading.value = false
     }
   }
 
   async function refreshProject(projectId: string): Promise<ProjectRecord | undefined> {
+    const owner = generation
+    if (projectId.startsWith('prj_') || exampleIds.has(projectId)) return getById(projectId)
     try {
       const remote = fromApi(await getProjectApi(projectId))
+      if (owner !== generation) return undefined
       const index = projects.value.findIndex((project) => project.id === projectId)
       if (index >= 0) projects.value[index] = remote
       else projects.value.unshift(remote)
       return remote
     } catch (error) {
+      if (owner !== generation) return undefined
       remoteError.value = error instanceof Error ? error.message : '项目加载失败'
       return getById(projectId)
     }
@@ -250,7 +282,7 @@ export const useProjectStore = defineStore('projects', () => {
   }
 
   function createProject(input: CreateProjectInput): ProjectRecord {
-    const title = input.title.trim() || '未命名心晴活动'
+    const title = input.title.trim() || '未命名校园活动'
     let document: Doc
     if (input.document) {
       document = normalizeDoc(cloneDocument(input.document)) ?? createBlankDoc()
@@ -274,7 +306,7 @@ export const useProjectStore = defineStore('projects', () => {
 
     const project: ProjectRecord = {
       id,
-      type: input.type?.trim() || '心理活动',
+      type: input.type?.trim() || '校园活动',
       status: 'draft',
       coverTone: 'photo',
       coverCode: 'NEW / DRAFT',
@@ -287,9 +319,10 @@ export const useProjectStore = defineStore('projects', () => {
   }
 
   async function createProjectRemote(input: CreateProjectInput): Promise<ProjectRecord> {
+    const owner = generation
     let initialDocument: Doc | undefined
     try {
-      const title = input.title.trim() || '未命名心晴活动'
+      const title = input.title.trim() || '未命名校园活动'
       const remoteTemplate =
         Boolean(input.templateId) &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.templateId ?? '')
@@ -311,20 +344,23 @@ export const useProjectStore = defineStore('projects', () => {
         }
         initialDocument.published = null
       }
+      if (owner !== generation) throw Error('账号已切换，请重新操作')
       const remote = fromApi(
         await createProjectApi({
           title,
-          activityType: input.type?.trim() || '心理活动',
+          activityType: input.type?.trim() || '校园活动',
           templateId: remoteTemplate ? input.templateId : undefined,
           initialDocument,
           coverTone: 'photo',
           coverCode: 'NEW / DRAFT',
-          coverTitle: input.title.trim() || '未命名心晴活动',
+          coverTitle: input.title.trim() || '未命名校园活动',
         })
       )
+      if (owner !== generation) throw Error('账号已切换，请重新操作')
       projects.value.unshift(remote)
       return remote
     } catch (error) {
+      if (owner !== generation) throw Error('账号已切换，请重新操作')
       if (!(error instanceof ApiError) || error.status !== 0) {
         remoteError.value = error instanceof Error ? error.message : '项目创建失败'
         throw error
@@ -335,6 +371,30 @@ export const useProjectStore = defineStore('projects', () => {
         document: initialDocument ?? input.document,
       })
     }
+  }
+
+  // Explicit copy, never delete or replace the user's offline original on network failure.
+  async function copyToCloud(id: string) {
+    const source = getById(id)
+    if (!auth.user?.id || !source || !isLocalDraft(source)) throw Error('请先登录并选择本机草稿')
+    const owner = generation
+    const doc = cloneDocument(source.document)
+    doc.published = null
+    doc.slug = uniqueSlug(doc.title)
+    const created = await createProjectApi({
+      title: doc.title,
+      activityType: source.type,
+      initialDocument: doc,
+      coverTone: source.coverTone,
+      coverCode: source.coverCode,
+      coverTitle: source.coverTitle,
+    })
+    if (owner !== generation) throw Error('账号已切换，请在原账号确认云端项目')
+    if (!created.id) throw Error('未收到云端项目编号，请刷新确认')
+    listRevision++
+    remoteLoading.value = false
+    projects.value = [fromApi(created), ...projects.value.filter((p) => p.id !== created.id)]
+    return created.id
   }
 
   function saveDocument(projectId: string, document: Doc): void {
@@ -416,6 +476,7 @@ export const useProjectStore = defineStore('projects', () => {
   }
 
   async function duplicateProjectRemote(projectId: string): Promise<ProjectRecord> {
+    const owner = generation
     const source = getById(projectId)
     if (!source) throw new Error('要复制的项目不存在')
     if (!REMOTE_ID_PATTERN.test(projectId)) {
@@ -425,9 +486,11 @@ export const useProjectStore = defineStore('projects', () => {
     }
     try {
       const remote = fromApi(await duplicateProjectApi(projectId, `${source.document.title}（副本）`))
+      if (owner !== generation) throw Error('账号已切换，请重新操作')
       projects.value.unshift(remote)
       return remote
     } catch (error) {
+      if (owner !== generation) throw Error('账号已切换，请重新操作')
       remoteError.value = error instanceof Error ? error.message : '复制项目失败'
       throw error
     }
@@ -438,13 +501,14 @@ export const useProjectStore = defineStore('projects', () => {
   }
 
   async function removeProjectRemote(projectId: string): Promise<void> {
+    const owner = generation
     if (!REMOTE_ID_PATTERN.test(projectId)) {
       removeProject(projectId)
       return
     }
     try {
       await removeProjectApi(projectId)
-      removeProject(projectId)
+      if (owner === generation) removeProject(projectId)
     } catch (error) {
       remoteError.value = error instanceof Error ? error.message : '删除项目失败'
       throw error
@@ -462,6 +526,7 @@ export const useProjectStore = defineStore('projects', () => {
     getBySlug,
     createProject,
     createProjectRemote,
+    copyToCloud,
     loadProjects,
     refreshProject,
     saveDocument,

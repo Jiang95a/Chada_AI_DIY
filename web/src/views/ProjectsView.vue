@@ -6,7 +6,7 @@ import WorkspaceShell from '@/components/studio/WorkspaceShell.vue'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useToast } from '@/composables/useToast'
-import { useProjectStore, type ProjectRecord, type ProjectStatus } from '@/stores/projects'
+import { isLocalDraft, useProjectStore, type ProjectRecord, type ProjectStatus } from '@/stores/projects'
 import { coverForProject, uniqueCoversForProjects } from '@/utils/projectCover'
 
 import { assess } from '@/services/rehearsal'
@@ -47,7 +47,7 @@ const projectCovers = computed(() =>
   uniqueCoversForProjects(
     projectStore.projects.map((project) => ({
       id: project.id,
-      slug: project.document.slug,
+      slug: project.publicSlug || project.document.slug,
       title: project.document.title,
       activityType: project.type,
       coverTone: project.coverTone,
@@ -59,7 +59,7 @@ const projects = computed(() =>
   projectStore.projects.map((project) => ({
     ...project,
     title: project.document.title,
-    statusLabel: statusLabels[project.status],
+    statusLabel: isLocalDraft(project) ? '仅本机 · ' + statusLabels[project.status] : statusLabels[project.status],
     statusTone: statusTones[project.status],
     submissions: project.submissionCount
       ? `${project.submissionCount} 份有效提交`
@@ -68,7 +68,7 @@ const projects = computed(() =>
         : '尚未发布',
     coverImage: projectCovers.value.get(project.id) ?? coverForProject(project),
     updatedAt: formatProjectDate(project.document.updatedAt),
-    slug: project.document.slug,
+    slug: project.publicSlug || project.document.slug,
   }))
 )
 
@@ -81,7 +81,7 @@ const stats = computed(() => [
   {
     label: '已发布活动',
     value: String(projectStore.publishedCount),
-    hint: '已发布的心晴活动',
+    hint: '已发布的校园活动',
     icon: 'eye',
     tone: 'primary',
     featured: true,
@@ -214,6 +214,21 @@ async function duplicate(project: ProjectRecord): Promise<void> {
   }
 }
 
+async function upload(project: ProjectRecord) {
+  if (actionProjectId.value || !window.confirm('将这份本机草稿复制到当前账号？本机原稿会保留，不会自动发布。')) return
+  actionProjectId.value = project.id
+  closeProjectMenu()
+  try {
+    const id = await projectStore.copyToCloud(project.id)
+    toast.pushToast('云端副本已创建，本机原稿已保留', 'success')
+    await router.push(`/editor/${id}`)
+  } catch (error) {
+    toast.pushToast(error instanceof Error ? error.message : '创建失败，请先刷新核对云端列表', 'error')
+  } finally {
+    actionProjectId.value = ''
+  }
+}
+
 function askDelete(project: ProjectRecord): void {
   closeProjectMenu()
   deleteTarget.value = project
@@ -248,7 +263,7 @@ async function confirmDelete(): Promise<void> {
             <RouterLink to="/ai" class="dashboard-period"><Icon name="spark" :size="16" /> AI 策划活动</RouterLink>
             <RouterLink class="app-button app-button--primary" to="/projects/new">
               <Icon name="plus" :size="16" />
-              发起心晴活动
+              发起校园活动
             </RouterLink>
           </div>
         </div>
@@ -268,6 +283,9 @@ async function confirmDelete(): Promise<void> {
         </RouterLink>
       </section>
 
+      <p v-if="projectStore.projects.some(isLocalDraft)" role="status" class="data-origin">
+        标记「仅本机」的项目不会自动上传。请在当前浏览器继续编辑，清除站点数据前请先备份。
+      </p>
       <section class="stats-grid" aria-label="运营数据概览">
         <article
           v-for="stat in stats"
@@ -366,7 +384,7 @@ async function confirmDelete(): Promise<void> {
 
         <div v-if="projectStore.remoteLoading && projectStore.projects.length === 0" class="project-empty-state">
           <span><Icon name="layers" :size="22" /></span>
-          <strong>正在加载心晴活动</strong>
+          <strong>正在加载校园活动</strong>
           <p>正在同步运营数据，请稍候。</p>
         </div>
 
@@ -406,14 +424,28 @@ async function confirmDelete(): Promise<void> {
                     <RouterLink :to="`/editor/${project.id}`" @click="closeProjectMenu">
                       <Icon name="layout" :size="14" />继续编辑
                     </RouterLink>
-                    <RouterLink :to="`/p/${project.slug}`" target="_blank" @click="closeProjectMenu">
-                      <Icon name="eye" :size="14" />预览页面
+                    <RouterLink
+                      v-if="project.status === 'published'"
+                      :to="`/p/${project.slug}`"
+                      target="_blank"
+                      rel="noopener"
+                      @click="closeProjectMenu"
+                    >
+                      <Icon name="eye" :size="14" />查看发布版
                     </RouterLink>
                     <RouterLink :to="`/projects/${project.id}/analytics`" @click="closeProjectMenu">
                       <Icon name="chart" :size="14" />查看数据
                     </RouterLink>
                     <button type="button" :disabled="actionProjectId === project.id" @click="duplicate(project)">
                       <Icon name="copy" :size="14" />{{ actionProjectId === project.id ? '处理中…' : '创建副本' }}
+                    </button>
+                    <button
+                      v-if="isLocalDraft(project)"
+                      type="button"
+                      :disabled="!!actionProjectId"
+                      @click="upload(project)"
+                    >
+                      复制到云端
                     </button>
                     <div class="project-context-divider" />
                     <button class="is-danger" type="button" @click="askDelete(project)">
@@ -437,7 +469,13 @@ async function confirmDelete(): Promise<void> {
                   <RouterLink :to="`/projects/${project.id}/analytics`">
                     <Icon name="chart" :size="14" />数据
                   </RouterLink>
-                  <RouterLink :to="`/p/${project.slug}`" target="_blank"><Icon name="eye" :size="14" />预览</RouterLink>
+                  <RouterLink
+                    v-if="project.status === 'published'"
+                    :to="`/p/${project.slug}`"
+                    target="_blank"
+                    rel="noopener"
+                    ><Icon name="eye" :size="14" />查看</RouterLink
+                  >
                   <RouterLink class="project-edit-link" :to="`/editor/${project.id}`">
                     编辑<Icon name="arrow-right" :size="14" />
                   </RouterLink>
@@ -448,11 +486,11 @@ async function confirmDelete(): Promise<void> {
 
           <div v-if="filteredProjects.length === 0" class="project-empty-state">
             <span><Icon :name="projectStore.projects.length === 0 ? 'file' : 'search'" :size="22" /></span>
-            <strong>{{ projectStore.projects.length === 0 ? '还没有心晴活动' : '没有找到匹配的活动' }}</strong>
+            <strong>{{ projectStore.projects.length === 0 ? '还没有校园活动' : '没有找到匹配的活动' }}</strong>
             <p>
               {{
                 projectStore.projects.length === 0
-                  ? '从心晴模板、AI 或海报开始制作第一个心理活动页面。'
+                  ? '从活动模板、AI 或海报开始制作第一个校园活动页面。'
                   : '尝试换一个关键词，或者清除当前搜索与筛选条件。'
               }}
             </p>
@@ -462,15 +500,15 @@ async function confirmDelete(): Promise<void> {
               to="/projects/new"
             >
               <Icon name="plus" :size="14" />
-              发起第一个心晴活动
+              发起第一个校园活动
             </RouterLink>
             <button v-else class="app-button app-button--secondary" type="button" @click="clearSearch">清除搜索</button>
           </div>
 
           <RouterLink v-if="projectStore.projects.length > 0" class="project-create-card" to="/projects/new">
             <span class="project-create-icon"><Icon name="plus" :size="21" /></span>
-            <strong>创建一场新的心晴活动</strong>
-            <p>从心理社团模板开始，或者让 AI 根据需求生成。</p>
+            <strong>创建一场新的校园活动</strong>
+            <p>从社团、创作或生涯模板开始，或者让 AI 根据需求生成。</p>
             <span>开始创建 <Icon name="arrow-right" :size="14" /></span>
           </RouterLink>
         </div>

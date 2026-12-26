@@ -178,12 +178,12 @@ onMounted(async () => {
         <aside class="published-apps">
           <header>
             <div>
-              <span>心晴活动</span>
+              <span>校园活动</span>
               <strong>{{ publishedProjects.length }} 个已发布</strong>
             </div>
             <label>
               <Icon name="search" :size="14" />
-              <input v-model="search" aria-label="搜索已发布心理活动" placeholder="搜索心晴活动" />
+              <input v-model="search" aria-label="搜索已发布校园活动" placeholder="搜索校园活动" />
             </label>
           </header>
 
@@ -207,7 +207,7 @@ onMounted(async () => {
               >
             </button>
 
-            <p v-if="!visibleProjects.length">没有找到匹配的心晴活动。</p>
+            <p v-if="!visibleProjects.length">没有找到匹配的校园活动。</p>
           </div>
         </aside>
 
@@ -275,8 +275,8 @@ onMounted(async () => {
 
       <section v-else class="published-empty">
         <span><Icon name="rocket" :size="28" /></span>
-        <strong>还没有已发布的心晴活动</strong>
-        <p>创建心理活动并完成发布后，这里会汇总有效提交和必要的信息。</p>
+        <strong>还没有已发布的校园活动</strong>
+        <p>创建校园活动并完成发布后，这里会汇总有效提交和必要的信息。</p>
         <RouterLink class="app-button app-button--primary" to="/projects/new">
           <Icon name="plus" :size="15" />创建第一个活动
         </RouterLink>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useEditorStore } from '@/stores/editor'
 import BaseModal from '@/components/ui/BaseModal.vue'
@@ -16,10 +16,11 @@ const props = withDefaults(
     open: boolean
     projectId?: string
     baseRevision?: number
+    canPublish?: boolean
   }>(),
-  { projectId: '', baseRevision: 0 }
+  { projectId: '', baseRevision: 0, canPublish: true }
 )
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; changed: []; preview: [] }>()
 
 const store = useEditorStore()
 const { doc } = storeToRefs(store)
@@ -35,47 +36,59 @@ const url = computed(() => store.shareUrl)
 // 前端以前把 doc.slug 原样塞进去，空串会被当成「显式传了空 slug」，
 // 生成出 http://host/ 这种打不开的地址。所以这里空值就不传，交给后端决定。
 const normalizedSlug = computed(() => (doc.value.slug ?? '').trim().toLowerCase())
-const slugValid = computed(
-  () => normalizedSlug.value === '' || /^[a-z0-9]+(-[a-z0-9]+)*$/.test(normalizedSlug.value)
-)
+const slugValid = computed(() => normalizedSlug.value === '' || /^[a-z0-9]+(-[a-z0-9]+)*$/.test(normalizedSlug.value))
 
-async function publish(): Promise<void> {
-  if (props.projectId) {
-    if (!slugValid.value) {
-      toast.pushToast('访问路径只能用小写字母、数字和连字符，例如 club-recruit', 'warn')
-      return
-    }
-    try {
-      const result = await publishProjectApi(
-        props.projectId,
-        normalizedSlug.value === '' ? undefined : normalizedSlug.value
-      )
+const busy = ref(false)
+const confirming = ref(false)
+const failure = ref('')
+let session = 0
+function reset() {
+  session++
+  busy.value = confirming.value = false
+  failure.value = ''
+}
+watch(() => [props.open, props.projectId], reset)
+onBeforeUnmount(reset)
+
+async function changePublication(action: 'publish' | 'withdraw') {
+  if (busy.value || !props.open || !props.canPublish) return
+  if (!props.projectId) {
+    emit('preview')
+    return
+  }
+  const token = session
+  const id = props.projectId
+  const slug = doc.value.published?.slug || normalizedSlug.value
+  const withdrawing = action === 'withdraw'
+  busy.value = true
+  failure.value = ''
+  try {
+    if (withdrawing) {
+      await unpublishProjectApi(id)
+      if (session !== token) return
+      doc.value.published = null
+    } else {
+      if (id && !published.value && !slugValid.value) throw new Error('访问路径只能使用小写字母、数字和连字符。')
+      const result = await publishProjectApi(id, slug || undefined)
+      if (session !== token) return
+      if (!result.publicSlug || !result.publicUrl) throw new Error('未收到有效的参与链接，请刷新确认发布状态。')
       doc.value.slug = result.publicSlug
       doc.value.published = {
         url: result.publicUrl,
         slug: result.publicSlug,
         at: result.publishedAt ? new Date(result.publishedAt).getTime() : Date.now(),
       }
-      toast.pushToast('已发布到业务后端，链接和二维码已生成', 'success')
-      return
-    } catch (error) {
-      toast.pushToast(error instanceof Error ? `后端发布失败：${error.message}` : '后端发布失败', 'warn')
     }
+    emit('changed')
+    confirming.value = false
+    toast.pushToast(withdrawing ? '已撤下，公开链接已失效' : '最新草稿已发布', 'success')
+  } catch (error) {
+    if (session === token)
+      failure.value =
+        (withdrawing ? '撤下失败：' : '发布失败：') + (error instanceof Error ? error.message : '请稍后重试')
+  } finally {
+    if (session === token) busy.value = false
   }
-  store.publish()
-  toast.pushToast('本地发布成功，链接和二维码已生成', 'success')
-}
-
-async function unpublish(): Promise<void> {
-  if (props.projectId) {
-    try {
-      await unpublishProjectApi(props.projectId)
-    } catch {
-      // 后端不可用时撤下本地发布状态
-    }
-  }
-  store.unpublish()
-  toast.pushToast('已撤下发布，链接会失效', 'info')
 }
 
 async function copy(): Promise<void> {
@@ -104,39 +117,62 @@ async function downloadPoster(): Promise<void> {
 <template>
   <BaseModal
     :open="props.open"
-    title="发布心晴活动页面"
-    subtitle="生成参与链接与二维码，内容更新后链接不变"
+    :title="!projectId ? '本地演示' : published ? '管理发布' : '发布活动页面'"
+    :subtitle="
+      !projectId
+        ? '仅供当前浏览器离线演示，不会发布到公网。'
+        : published
+          ? '保存草稿不会改变公开页面。更新发布后，原链接继续有效。'
+          : '确认后，任何获得链接的人都可以访问此活动。'
+    "
     :width="680"
-    @close="emit('close')"
+    @close="!busy && emit('close')"
   >
-    <div class="pub">
-      <div v-if="!published" class="pub__empty">
+    <div class="pub" :aria-busy="busy">
+      <p v-if="failure || !canPublish" class="pub__failure" role="alert">
+        {{ failure || '草稿已变动，请关闭后重新保存。' }}
+      </p>
+      <div v-if="!projectId || !published" class="pub__empty">
         <span class="pub__empty-icon"><Icon name="rocket" :size="22" /></span>
-        <p class="pub__empty-title">还没发布</p>
-        <p class="pub__empty-text">发布后会得到一个固定参与链接和二维码。之后再调整文案或样式，链接都不用换。</p>
-        <button type="button" class="btn btn--primary btn--lg" @click="publish">
-          <Icon name="rocket" :size="15" /> 发布并生成二维码
+        <p class="pub__empty-title">{{ doc.title }}</p>
+        <p class="pub__empty-text">
+          {{ doc.pages.length }} 个页面 · {{ doc.meta.capacity > 0 ? '限 ' + doc.meta.capacity + ' 人' : '不限人数'
+          }}<br />{{
+            projectId
+              ? '将发布已保存的草稿，并生成参与链接与二维码。'
+              : '本机项目仅支持预览，不能收集报名或生成公开链接。'
+          }}
+        </p>
+        <button
+          type="button"
+          class="btn btn--primary btn--lg"
+          :disabled="busy || !canPublish"
+          @click="changePublication('publish')"
+        >
+          <Icon name="rocket" :size="15" /> {{ busy ? '处理中…' : projectId ? '发布并生成二维码' : '打开本地预览' }}
         </button>
       </div>
 
       <template v-else>
-        <div class="pub__main">
-          <div class="pub__qr">
+        <div class="pub__main" :class="{ 'pub__main--local': !projectId }">
+          <div v-if="projectId" class="pub__qr">
             <QrCode :value="url" :size="168" />
             <p class="pub__qr-tip">手机扫码打开</p>
           </div>
 
           <div class="pub__info">
-            <span class="tag tag--mint"><Icon name="check" :size="11" /> 已发布</span>
+            <span class="tag tag--mint"><Icon name="check" :size="11" /> {{ projectId ? '已发布' : '本地演示' }}</span>
             <p class="pub__name">{{ doc.title }}</p>
             <p class="pub__meta">
-              发布于 {{ doc.published ? formatTime(doc.published.at) : '' }} · {{ doc.pages.length }} 个页面 ·
+              {{ projectId ? '发布于' : '生成于' }} {{ doc.published ? formatTime(doc.published.at) : '' }} ·
+              {{ doc.pages.length }} 个页面 ·
               {{ doc.meta.capacity > 0 ? `限 ${doc.meta.capacity} 人` : '不限人数' }}
             </p>
 
             <div class="pub__link">
               <input
                 class="input pub__input"
+                aria-label="活动链接"
                 :value="url"
                 readonly
                 @focus="($event.target as HTMLInputElement).select()"
@@ -152,15 +188,29 @@ async function downloadPoster(): Promise<void> {
                 <Icon name="download" :size="12" />
                 {{ posterBusy ? '生成中…' : '下载分享海报' }}
               </button>
-              <button type="button" class="btn btn--sm btn--danger" @click="unpublish">撤下</button>
+              <button type="button" class="btn btn--sm btn--danger" :disabled="busy" @click="confirming = true">
+                {{ projectId ? '撤下' : '关闭演示' }}
+              </button>
             </div>
           </div>
         </div>
 
-        <p class="pub__note">
-          <Icon name="info" :size="12" />
-          已优先调用 8080 业务后端发布；后端不可用时会降级为本地预览链接。
-        </p>
+        <div v-if="confirming" class="pub__note">
+          <p>{{ projectId ? '确认撤下？原链接和二维码将无法访问活动。' : '确认关闭本地演示？' }}</p>
+          <button class="btn" type="button" :disabled="busy" @click="confirming = false">取消</button>
+          <button class="btn btn--danger" type="button" :disabled="busy" @click="changePublication('withdraw')">
+            {{ busy ? '处理中…' : '确认撤下' }}
+          </button>
+        </div>
+        <button
+          v-else-if="projectId"
+          type="button"
+          class="btn btn--primary"
+          :disabled="busy || !canPublish"
+          @click="changePublication('publish')"
+        >
+          {{ busy ? '发布中…' : '更新发布' }}
+        </button>
       </template>
     </div>
   </BaseModal>
@@ -178,10 +228,10 @@ async function downloadPoster(): Promise<void> {
   flex-direction: column;
   align-items: center;
   gap: 9px;
-  padding: 26px 30px;
+  padding: 26px 12px;
   border: 1px dashed var(--line-strong);
   border-radius: 9px;
-  background: linear-gradient(180deg, #fbfaff, #fff);
+  background: var(--surface-soft);
   text-align: center;
 }
 
@@ -211,7 +261,7 @@ async function downloadPoster(): Promise<void> {
 
 .pub__main {
   display: grid;
-  grid-template-columns: 190px 1fr;
+  grid-template-columns: 200px minmax(0, 1fr);
   gap: 18px;
   align-items: center;
 }
@@ -230,7 +280,7 @@ async function downloadPoster(): Promise<void> {
 
 .pub__qr-tip {
   font-size: 10.5px;
-  color: var(--ink-400);
+  color: var(--ink-600);
 }
 
 .pub__info {
@@ -247,7 +297,7 @@ async function downloadPoster(): Promise<void> {
 }
 
 .pub__meta {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--ink-400);
 }
 
@@ -258,6 +308,8 @@ async function downloadPoster(): Promise<void> {
 }
 
 .pub__input {
+  flex: 1;
+  min-width: 0;
   font-size: 11.5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
@@ -271,7 +323,8 @@ async function downloadPoster(): Promise<void> {
 
 .pub__note {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 9px 11px;
   border-radius: 10px;
@@ -281,17 +334,41 @@ async function downloadPoster(): Promise<void> {
   line-height: 1.7;
 }
 
-.pub__note code {
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: rgba(79, 70, 229, 0.1);
-  color: var(--brand-700);
-  font-size: 10.5px;
+.pub__name,
+.pub__empty-title {
+  overflow-wrap: anywhere;
+  font-size: 18px;
 }
-
+.pub__failure {
+  padding: 12px;
+  border-radius: 10px;
+  background: #fff3ef;
+  color: #992f22;
+  overflow-wrap: anywhere;
+}
+.pub__main--local {
+  grid-template-columns: minmax(0, 1fr);
+}
+.pub__note {
+  font-size: 14px;
+}
+.pub__note p {
+  flex: 1 1 220px;
+}
 @media (max-width: 640px) {
   .pub__main {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .pub__qr {
+    justify-self: center;
+    padding: 10px;
+  }
+  .pub .btn {
+    min-height: 44px;
+  }
+  .pub__actions > button {
+    flex: 1 0 auto;
   }
 }
 </style>

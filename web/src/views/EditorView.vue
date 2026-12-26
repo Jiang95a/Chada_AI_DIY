@@ -14,12 +14,9 @@ import PreviewModal from '@/components/modals/PreviewModal.vue'
 import PublishModal from '@/components/modals/PublishModal.vue'
 import AuditModal from '@/components/modals/AuditModal.vue'
 import { useEditorStore } from '@/stores/editor'
-import { useProjectStore } from '@/stores/projects'
+import { useDraftSync } from '@/components/editor/useDraftSync'
 import { useToast } from '@/composables/useToast'
-import { formatTime } from '@/utils/misc'
 import type { BlockType, Doc } from '@/types/editor'
-import { getDraft, putDraft } from '@/services/draft'
-import { ApiError } from '@/services/http'
 import { loadTemplateDocument } from '@/services/templates'
 
 type LeftTab = 'pages' | 'components' | 'templates'
@@ -28,9 +25,20 @@ type CreateTab = 'ai' | 'template' | 'poster'
 
 const route = useRoute()
 const store = useEditorStore()
-const projectStore = useProjectStore()
+const {
+  projectId: activeProjectId,
+  revision: draftRevision,
+  local,
+  state,
+  ready,
+  label,
+  load,
+  save,
+  apply,
+  recordPublication,
+} = useDraftSync()
 const toast = useToast()
-const { doc, currentPage, blockCount, saving, savedAt, canUndo, canRedo, issueSummary } = storeToRefs(store)
+const { doc, currentPage, blockCount, canUndo, canRedo, issueSummary } = storeToRefs(store)
 
 const mobilePane = ref('canvas')
 const leftTab = ref<LeftTab>('pages')
@@ -48,113 +56,45 @@ function acceptRehearsal(pages: Doc['pages']) {
 }
 const auditOpen = ref(false)
 const deviceWidth = ref(390)
-const activeProjectId = ref('')
-const draftRevision = ref(0)
-const saveConflict = ref(false)
-let syncReady = false
-let suppressNextRemoteSave = false
-let remoteSaveTimer: number | undefined
-let remoteSaveQueue: Promise<boolean> = Promise.resolve(true)
-
+const preparing = ref(false)
+const modalOpen = computed(() => createOpen.value || previewOpen.value || publishOpen.value || auditOpen.value)
 const requestedProjectId = computed(() => String(route.params.projectId ?? ''))
 
-async function loadRequestedProject(): Promise<void> {
-  let localProject =
-    projectStore.getById(requestedProjectId.value) ??
-    projectStore.getBySlug(requestedProjectId.value) ??
-    (requestedProjectId.value ? await projectStore.refreshProject(requestedProjectId.value) : undefined) ??
-    projectStore.projects[0]
-  if (!localProject) return
-  const project = (await projectStore.refreshProject(localProject.id)) ?? localProject
-  activeProjectId.value = project.id
-  let document = project.document
-  try {
-    const draft = await getDraft(project.id)
-    draftRevision.value = draft.revision
-    document = draft.document
-    saveConflict.value = false
-  } catch {
-    draftRevision.value = project.draftRevision ?? 0
-  }
-  store.loadDocument(project.id, document)
-  syncReady = true
-}
-
-watch(requestedProjectId, loadRequestedProject, { immediate: true })
-
 watch(
-  doc,
-  (value) => {
-    if (!syncReady || !activeProjectId.value) return
-    // 先写内存：界面立刻响应，不必等防抖的远端保存。
-    // 真正落库由下面的 saveDraftRemote()（900ms 防抖 + 串行队列）负责，
-    // 它自己也会回写 draftRevision，所以这里不再另起一次请求。
-    projectStore.saveDocument(activeProjectId.value, value)
-    if (suppressNextRemoteSave) {
-      suppressNextRemoteSave = false
-      return
-    }
-    if (remoteSaveTimer !== undefined) window.clearTimeout(remoteSaveTimer)
-    remoteSaveTimer = window.setTimeout(() => {
-      void saveDraftRemote(value)
-    }, 900)
-    const project = projectStore.getById(activeProjectId.value)
-    if (!project) return
-    if (value.published && project.status !== 'published') {
-      projectStore.publishProject(activeProjectId.value, value.published.url, value.published.slug)
-    } else if (!value.published && project.status === 'published') {
-      projectStore.unpublishProject(activeProjectId.value)
-    }
+  requestedProjectId,
+  async (id) => {
+    createOpen.value = previewOpen.value = publishOpen.value = auditOpen.value = false
+    if (rehearsal.value?.open) rehearsal.value.close()
+    mobilePane.value = 'canvas'
+    await load(id)
+    if (id !== requestedProjectId.value || !ready.value) return
+    const tab = route.query.create
+    if (tab === 'ai' || tab === 'poster' || tab === 'template') openCreate(tab)
   },
-  { deep: true }
+  { immediate: true }
 )
 
-function saveDraftRemote(value: Doc): Promise<boolean> {
-  const projectId = activeProjectId.value
-  if (!projectId) return Promise.resolve(true)
-  const snapshot = JSON.parse(JSON.stringify(value)) as Doc
-
-  // 串行保存，避免防抖保存和发布前保存同时携带旧 revision 互相覆盖。
-  remoteSaveQueue = remoteSaveQueue
-    .catch(() => false)
-    .then(async () => {
-      try {
-        const saved = await putDraft(projectId, draftRevision.value, snapshot)
-        if (projectId === activeProjectId.value) {
-          draftRevision.value = saved.revision
-          saveConflict.value = false
-        }
-        return true
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 409) {
-          saveConflict.value = true
-          toast.pushToast('草稿已在其他页面更新，请刷新后再保存', 'warn')
-        }
-        // 后端未启动时保留 localStorage 演示能力
-        return false
-      }
-    })
-  return remoteSaveQueue
+function openLocalPreview() {
+  publishOpen.value = false
+  previewOpen.value = true
 }
 
-async function openPublish(): Promise<void> {
-  if (remoteSaveTimer !== undefined) {
-    window.clearTimeout(remoteSaveTimer)
-    remoteSaveTimer = undefined
+async function openPublish() {
+  if (!ready.value || preparing.value) return
+  const id = activeProjectId.value
+  preparing.value = true
+  try {
+    const saved = await save(true)
+    if (id !== activeProjectId.value || modalOpen.value || rehearsal.value?.open) return
+    if (!saved || state.value !== 'saved') {
+      toast.pushToast(state.value === 'pending' ? '内容有新修改，请重新发布' : '草稿尚未保存，暂时无法发布', 'warn')
+      return
+    }
+    publishOpen.value = true
+  } finally {
+    preparing.value = false
   }
-  await saveDraftRemote(store.doc)
-  if (saveConflict.value) {
-    toast.pushToast('草稿存在版本冲突，刷新同步后才能发布', 'warn')
-    return
-  }
-  publishOpen.value = true
 }
-
-const saveLabel = computed(() => {
-  if (saving.value) return '保存中...'
-  if (savedAt.value) return `已保存 ${formatTime(savedAt.value)}`
-  return '未保存'
-})
 
 function openCreate(tab: CreateTab = 'ai'): void {
   createTab.value = tab
@@ -162,24 +102,29 @@ function openCreate(tab: CreateTab = 'ai'): void {
 }
 
 function onApplied(next: Doc, meta?: { persisted?: boolean; revision?: number }): void {
-  suppressNextRemoteSave = Boolean(meta?.persisted)
-  if (meta?.persisted && meta.revision !== undefined) {
-    draftRevision.value = meta.revision
-    saveConflict.value = false
-  }
-  store.applyDoc(next, true)
+  apply(next, meta)
+  mobilePane.value = 'canvas'
   createOpen.value = false
   toast.pushToast(`已应用「${next.title}」，可以继续编辑`, 'success')
 }
 
 async function useTemplate(id: string): Promise<void> {
   try {
+    const project = activeProjectId.value
     const document = await loadTemplateDocument(id)
-    store.applyDoc(document, true)
+    if (project !== activeProjectId.value || modalOpen.value) return
+    apply(document)
+    mobilePane.value = 'canvas'
     toast.pushToast('模板已套用，所有修改可以撤销', 'success')
   } catch (error) {
     toast.pushToast(error instanceof Error ? error.message : '模板加载失败', 'warn')
   }
+}
+
+function addBlock(type: BlockType) {
+  store.addBlock(type)
+  rightTab.value = 'props'
+  mobilePane.value = 'canvas'
 }
 
 function requestPalette(): void {
@@ -195,7 +140,13 @@ function onKeydown(event: KeyboardEvent): void {
   const target = event.target as HTMLElement | null
   const inField = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.tagName === 'SELECT'
   const meta = event.ctrlKey || event.metaKey
-  if (!meta || inField) return
+  if (!meta || !ready.value || event.isComposing || modalOpen.value || rehearsal.value?.open) return
+  if (event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    void save()
+    return
+  }
+  if (inField || target?.isContentEditable) return
   if (event.key.toLowerCase() === 'z') {
     event.preventDefault()
     if (event.shiftKey) store.redo()
@@ -205,193 +156,216 @@ function onKeydown(event: KeyboardEvent): void {
     event.preventDefault()
     store.redo()
   }
-  if (event.key.toLowerCase() === 's') {
-    event.preventDefault()
-    store.saveNow()
-    void saveDraftRemote(store.doc)
-    toast.pushToast('已保存到本地', 'success')
-  }
 }
 
-onMounted(() => {
-  window.addEventListener('keydown', onKeydown)
-  if (route.query.create === 'ai' || route.query.create === 'poster' || route.query.create === 'template') {
-    openCreate(route.query.create)
-  }
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeydown)
-  if (remoteSaveTimer !== undefined) window.clearTimeout(remoteSaveTimer)
-})
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
   <main class="editor-shell studio-editor">
-    <header class="editor-topbar">
-      <div class="editor-project-area">
-        <RouterLink class="editor-back-link" to="/projects/new">
-          <span>←</span>
-          页面工坊
-        </RouterLink>
-        <RouterLink class="editor-logo" to="/projects/new" aria-label="返回页面工坊"
-          ><span><i /><i /></span
-        ></RouterLink>
-        <div class="editor-project-copy">
-          <input :value="doc.title" aria-label="活动名称" @input="onTitleInput" />
-          <span :class="{ 'is-conflict': saveConflict }"><i />{{ saveConflict ? '草稿冲突' : saveLabel }}</span>
-        </div>
-        <button class="editor-project-more" type="button" aria-label="AI 创建" @click="openCreate('ai')">
-          <Icon name="wand" :size="16" />
-        </button>
-      </div>
-
-      <div class="editor-history">
-        <button type="button" :disabled="!canUndo" aria-label="撤销" @click="store.undo()">
-          <Icon name="undo" :size="16" />
-        </button>
-        <button type="button" :disabled="!canRedo" aria-label="重做" @click="store.redo()">
-          <Icon name="redo" :size="16" />
-        </button>
-      </div>
-
-      <div class="editor-top-actions">
-        <button class="editor-preview-link" type="button" @click="rehearsal?.showModal()">
-          <Icon name="layers" :size="15" />沙盘
-        </button>
-        <button class="editor-preview-link" type="button" @click="auditOpen = true">
-          <Icon name="check-circle" :size="15" />质量检查
-        </button>
-        <button class="editor-preview-link" type="button" @click="openCreate('poster')">
-          <Icon name="image" :size="15" />海报
-        </button>
-        <button class="editor-preview-link" type="button" @click="previewOpen = true">
-          <Icon name="eye" :size="15" />预览
-        </button>
-        <button class="app-button app-button--primary editor-publish-button" type="button" @click="openPublish">
-          发布
-        </button>
-      </div>
-    </header>
-
-    <nav class="editor-panes" aria-label="编辑工作区">
-      <button
-        v-for="item in [
-          { key: 'left', label: '页面与组件' },
-          { key: 'canvas', label: '活动画布' },
-          { key: 'right', label: '属性与 AI' },
-        ]"
-        :key="item.key"
-        type="button"
-        :aria-pressed="mobilePane === item.key"
-        @click="mobilePane = item.key"
-      >
-        {{ item.label }}
-      </button>
-    </nav>
-    <div class="editor-layout" :data-pane="mobilePane">
-      <aside class="editor-left">
-        <div class="editor-side-tabs">
-          <button type="button" :class="{ 'is-active': leftTab === 'pages' }" @click="leftTab = 'pages'">页面</button>
-          <button type="button" :class="{ 'is-active': leftTab === 'components' }" @click="leftTab = 'components'">
-            组件
-          </button>
-          <button type="button" :class="{ 'is-active': leftTab === 'templates' }" @click="leftTab = 'templates'">
-            模板
-          </button>
-        </div>
-        <div class="editor-studio-panel">
-          <PagesPanel v-if="leftTab === 'pages'" />
-          <PalettePanel v-else-if="leftTab === 'components'" @add="store.addBlock($event as BlockType)" />
-          <TemplatePanel v-else @use="useTemplate" @open-create="openCreate('template')" />
-        </div>
-      </aside>
-
-      <section class="editor-workspace">
-        <div class="editor-canvas-toolbar">
-          <span><i />{{ currentPage?.name }} · {{ currentPage?.blocks.length }} 个组件</span>
-          <div class="studio-device-tabs">
+    <section v-if="!ready" class="editor-wait" role="status">
+      <h2>{{ state === 'missing' ? '无法打开这个项目' : '正在打开草稿…' }}</h2>
+      <template v-if="state === 'missing'">
+        <p>请检查项目地址、登录状态和网络连接。</p>
+        <button type="button" class="btn" @click="load(requestedProjectId)">重试</button>
+        <RouterLink to="/projects">返回项目列表</RouterLink>
+      </template>
+    </section>
+    <template v-else>
+      <header class="editor-topbar" :inert="modalOpen">
+        <div class="editor-project-area">
+          <RouterLink class="editor-back-link" to="/projects/new">
+            <span>←</span>
+            页面工坊
+          </RouterLink>
+          <RouterLink class="editor-logo" to="/projects/new" aria-label="返回页面工坊"
+            ><span><i /><i /></span
+          ></RouterLink>
+          <div class="editor-project-copy">
+            <input :value="doc.title" maxlength="40" aria-label="活动名称" @input="onTitleInput" />
             <button
-              v-for="width in [375, 390, 430]"
-              :key="width"
+              class="editor-save"
               type="button"
-              :class="{ 'is-active': deviceWidth === width }"
-              @click="deviceWidth = width"
+              :data-state="state"
+              aria-live="polite"
+              title="立即保存 (Ctrl / ⌘ + S)"
+              :disabled="state === 'saving' || state === 'conflict'"
+              @click="save()"
             >
-              {{ width }}
+              <i />{{ label }}
             </button>
           </div>
-        </div>
-        <div class="editor-canvas-stage studio-editor-stage">
-          <PhoneScreen
-            v-if="currentPage"
-            :page="currentPage"
-            :theme="doc.theme"
-            :pages="doc.pages"
-            :share-url="store.shareUrl"
-            :selected-id="store.selectedBlockId"
-            :width="deviceWidth"
-            mode="edit"
-            @select="store.selectBlock"
-            @insert="(type, index) => store.addBlock(type, index)"
-            @move="(id, index) => store.moveBlock(id, index)"
-            @move-by="(id, delta) => store.moveBlockBy(id, delta)"
-            @remove="store.removeBlock"
-            @duplicate="store.duplicateBlock"
-            @toggle-hidden="store.toggleHidden"
-            @request-palette="requestPalette"
-          />
-        </div>
-        <div class="editor-statusbar">
-          <span><i class="status-dot status-dot--green" />{{ doc.pages.length }} 页 · {{ blockCount }} 个组件</span>
-          <span
-            >{{
-              issueSummary.error
-                ? `${issueSummary.error} 个错误`
-                : issueSummary.warn
-                  ? `${issueSummary.warn} 条建议`
-                  : '检查通过'
-            }}
-            · {{ doc.published ? '已发布' : '草稿' }}</span
-          >
-        </div>
-      </section>
-
-      <aside class="editor-right">
-        <div class="editor-inspector-tabs">
-          <button type="button" :class="{ 'is-active': rightTab === 'props' }" @click="rightTab = 'props'">属性</button>
-          <button type="button" :class="{ 'is-active': rightTab === 'style' }" @click="rightTab = 'style'">样式</button>
-          <button type="button" :class="{ 'is-active': rightTab === 'ai' }" @click="rightTab = 'ai'">
-            <Icon name="spark" :size="13" />AI 建议
+          <button class="editor-project-more" type="button" aria-label="AI 创建" @click="openCreate('ai')">
+            <Icon name="wand" :size="16" />
           </button>
         </div>
-        <div class="editor-studio-panel editor-studio-panel--right">
-          <InspectorPanel v-show="rightTab !== 'ai'" :tab="rightTab === 'style' ? 'style' : 'props'" />
-          <AiPanel v-show="rightTab === 'ai'" @generate="openCreate('ai')" />
-        </div>
-      </aside>
-    </div>
 
-    <CreateModal
-      :open="createOpen"
-      :initial-tab="createTab"
-      :project-id="activeProjectId"
-      :base-revision="draftRevision"
-      @close="createOpen = false"
-      @applied="onApplied"
-    />
-    <PreviewModal :open="previewOpen" @close="previewOpen = false" />
-    <PublishModal
-      :open="publishOpen"
-      :project-id="activeProjectId"
-      :base-revision="draftRevision"
-      @close="publishOpen = false"
-    />
-    <dialog ref="rehearsal" class="rehearsal-dialog" aria-label="报名路径预演">
-      <form method="dialog"><button>关闭 ×</button></form>
-      <RehearsalBoard :title="doc.title" :pages="doc.pages" @apply="acceptRehearsal" />
-    </dialog>
-    <AuditModal :open="auditOpen" @close="auditOpen = false" />
+        <div class="editor-history">
+          <button type="button" :disabled="!canUndo" aria-label="撤销" @click="store.undo()">
+            <Icon name="undo" :size="16" />
+          </button>
+          <button type="button" :disabled="!canRedo" aria-label="重做" @click="store.redo()">
+            <Icon name="redo" :size="16" />
+          </button>
+        </div>
+
+        <div class="editor-top-actions">
+          <button class="editor-preview-link" type="button" @click="rehearsal?.showModal()">
+            <Icon name="layers" :size="15" />沙盘
+          </button>
+          <button class="editor-preview-link" type="button" @click="auditOpen = true">
+            <Icon name="check-circle" :size="15" />质量检查
+          </button>
+          <button class="editor-preview-link" type="button" @click="openCreate('poster')">
+            <Icon name="image" :size="15" />海报
+          </button>
+          <button class="editor-preview-link" type="button" @click="previewOpen = true">
+            <Icon name="eye" :size="15" />预览
+          </button>
+          <button
+            class="app-button app-button--primary editor-publish-button"
+            type="button"
+            :disabled="preparing || state === 'conflict'"
+            @click="openPublish"
+          >
+            {{ preparing ? '保存中…' : doc.published ? '管理发布' : '发布' }}
+          </button>
+        </div>
+      </header>
+
+      <div v-if="state === 'failed' || state === 'conflict'" class="editor-warning" role="alert">
+        <template v-if="state === 'conflict'">其他窗口已更新草稿。请先复制要保留的修改，再刷新页面。</template>
+        <template v-else>草稿保存失败，暂时无法发布。<button type="button" @click="save()">重试保存</button></template>
+      </div>
+      <nav :inert="modalOpen" class="editor-panes" aria-label="编辑工作区">
+        <button
+          v-for="item in [
+            { key: 'left', label: '页面与组件' },
+            { key: 'canvas', label: '活动画布' },
+            { key: 'right', label: '属性与 AI' },
+          ]"
+          :key="item.key"
+          type="button"
+          :aria-pressed="mobilePane === item.key"
+          @click="mobilePane = item.key"
+        >
+          {{ item.label }}
+        </button>
+      </nav>
+      <div :inert="modalOpen" class="editor-layout" :data-pane="mobilePane">
+        <aside class="editor-left">
+          <div class="editor-side-tabs">
+            <button type="button" :class="{ 'is-active': leftTab === 'pages' }" @click="leftTab = 'pages'">页面</button>
+            <button type="button" :class="{ 'is-active': leftTab === 'components' }" @click="leftTab = 'components'">
+              组件
+            </button>
+            <button type="button" :class="{ 'is-active': leftTab === 'templates' }" @click="leftTab = 'templates'">
+              模板
+            </button>
+          </div>
+          <div class="editor-studio-panel">
+            <PagesPanel v-if="leftTab === 'pages'" />
+            <PalettePanel v-else-if="leftTab === 'components'" @add="addBlock" />
+            <TemplatePanel v-else @use="useTemplate" @open-create="openCreate('template')" />
+          </div>
+        </aside>
+
+        <section class="editor-workspace">
+          <div class="editor-canvas-toolbar">
+            <span><i />{{ currentPage?.name }} · {{ currentPage?.blocks.length }} 个组件</span>
+            <div class="studio-device-tabs">
+              <button
+                v-for="width in [375, 390, 430]"
+                :key="width"
+                type="button"
+                :aria-pressed="deviceWidth === width"
+                :aria-label="width + ' 像素'"
+                :class="{ 'is-active': deviceWidth === width }"
+                @click="deviceWidth = width"
+              >
+                {{ width }}
+              </button>
+            </div>
+          </div>
+          <div class="editor-canvas-stage studio-editor-stage">
+            <PhoneScreen
+              v-if="currentPage"
+              :page="currentPage"
+              :theme="doc.theme"
+              :pages="doc.pages"
+              :share-url="store.shareUrl"
+              :selected-id="store.selectedBlockId"
+              :width="deviceWidth"
+              mode="edit"
+              @select="store.selectBlock"
+              @insert="(type, index) => store.addBlock(type, index)"
+              @move="(id, index) => store.moveBlock(id, index)"
+              @move-by="(id, delta) => store.moveBlockBy(id, delta)"
+              @remove="store.removeBlock"
+              @duplicate="store.duplicateBlock"
+              @toggle-hidden="store.toggleHidden"
+              @request-palette="requestPalette"
+            />
+          </div>
+          <div class="editor-statusbar">
+            <span><i class="status-dot status-dot--green" />{{ doc.pages.length }} 页 · {{ blockCount }} 个组件</span>
+            <span
+              >{{
+                issueSummary.error
+                  ? `${issueSummary.error} 个错误`
+                  : issueSummary.warn
+                    ? `${issueSummary.warn} 条建议`
+                    : '检查通过'
+              }}
+              · {{ doc.published ? (local ? '本地演示' : '已发布') : '草稿' }}</span
+            >
+          </div>
+        </section>
+
+        <aside class="editor-right">
+          <div class="editor-inspector-tabs">
+            <button type="button" :class="{ 'is-active': rightTab === 'props' }" @click="rightTab = 'props'">
+              属性
+            </button>
+            <button type="button" :class="{ 'is-active': rightTab === 'style' }" @click="rightTab = 'style'">
+              样式
+            </button>
+            <button type="button" :class="{ 'is-active': rightTab === 'ai' }" @click="rightTab = 'ai'">
+              <Icon name="spark" :size="13" />AI 建议
+            </button>
+          </div>
+          <div class="editor-studio-panel editor-studio-panel--right">
+            <InspectorPanel v-show="rightTab !== 'ai'" :tab="rightTab === 'style' ? 'style' : 'props'" />
+            <AiPanel v-show="rightTab === 'ai'" @generate="openCreate('ai')" />
+          </div>
+        </aside>
+      </div>
+
+      <CreateModal
+        :open="createOpen"
+        :initial-tab="createTab"
+        :project-id="activeProjectId"
+        :base-revision="draftRevision"
+        @close="createOpen = false"
+        @applied="onApplied"
+      />
+      <PreviewModal :open="previewOpen" @close="previewOpen = false" />
+      <PublishModal
+        :open="publishOpen"
+        :project-id="local ? '' : activeProjectId"
+        :base-revision="draftRevision"
+        :can-publish="state === 'saved'"
+        @changed="recordPublication"
+        @preview="openLocalPreview"
+        @close="publishOpen = false"
+      />
+      <dialog ref="rehearsal" class="rehearsal-dialog" aria-label="报名路径预演">
+        <form method="dialog"><button>关闭 ×</button></form>
+        <RehearsalBoard :title="doc.title" :pages="doc.pages" @apply="acceptRehearsal" />
+      </dialog>
+      <AuditModal :open="auditOpen" @close="auditOpen = false" />
+    </template>
   </main>
 </template>
 <style scoped>

@@ -77,7 +77,7 @@ describe('公开活动隐私设置', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/p/:slug', component: PublicActivityView },
-        { path: '/projects', component: { template: '<div />' } },
+        { path: '/campus', component: { template: '<div />' } },
         { path: '/resources', component: { template: '<div />' } },
         { path: '/trace', component: { template: '<div />' } },
       ],
@@ -139,7 +139,7 @@ describe('公开活动隐私设置', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/p/:slug', component: PublicActivityView },
-        { path: '/projects', component: { template: '<div />' } },
+        { path: '/campus', component: { template: '<div />' } },
         { path: '/resources', component: { template: '<div />' } },
         { path: '/trace', component: { template: '<div />' } },
       ],

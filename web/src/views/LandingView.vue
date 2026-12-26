@@ -4,7 +4,7 @@ import { RouterLink, useRoute } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import TracePulseCard from '@/components/public/TracePulseCard.vue'
 import { listPublicActivities, type PublicActivitySummary } from '@/services/public'
-import { useProjectStore } from '@/stores/projects'
+import { publicSamples } from '@/stores/projects'
 import { emptyTrace, type ParticipantTrace } from '@/types/trace'
 import NightLine from '@/components/public/NightLine.vue'
 import IslandStage from '@/components/public/IslandStage.vue'
@@ -20,7 +20,6 @@ function syncMotion() {
 }
 onMounted(() => reduce?.addEventListener?.('change', syncMotion))
 onBeforeUnmount(() => reduce?.removeEventListener?.('change', syncMotion))
-const projectStore = useProjectStore()
 const activities = ref<PublicActivitySummary[]>([])
 const activitiesLoading = ref(true)
 const offline = ref(false)
@@ -103,7 +102,7 @@ async function loadActivities(): Promise<void> {
   }
 
   if (offline.value) {
-    const local = projectStore.projects
+    const local = publicSamples()
       .filter((project) => project.status === 'published')
       .map((project) => ({
         slug: project.publicSlug || project.document.slug,
@@ -219,7 +218,7 @@ onMounted(() => {
       </header>
 
       <p v-if="offline" class="data-origin">
-        未连接到活动服务，当前仅展示本机缓存或示例。<RouterLink to="/campus">去活动广场重试</RouterLink>
+        未连接到活动服务，当前仅展示本地示例。<RouterLink to="/campus">去活动广场重试</RouterLink>
       </p>
       <p v-if="activitiesLoading" class="activity-empty">正在加载近期活动…</p>
 

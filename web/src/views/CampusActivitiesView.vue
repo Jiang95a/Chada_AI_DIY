@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import StationArt from '@/components/public/StationArt.vue'
 import { computed, onMounted, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import { useToast } from '@/composables/useToast'
 import { listPublicActivities, type PublicActivitySummary } from '@/services/public'
-import { useProjectStore } from '@/stores/projects'
+import { publicSamples } from '@/stores/projects'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,7 +21,6 @@ function setLine(key?: string) {
   type.value = '全部'
   void router.replace({ query: { ...route.query, line: key } })
 }
-const projectStore = useProjectStore()
 const toast = useToast()
 const activities = ref<PublicActivitySummary[]>([])
 const loading = ref(true)
@@ -87,7 +87,7 @@ async function load(): Promise<void> {
     activities.value = remote
   } catch (err) {
     offline.value = true
-    const fallback = projectStore.projects.filter((project) => project.status === 'published')
+    const fallback = publicSamples().filter((project) => project.status === 'published')
     activities.value = fallback.map((project) => ({
       slug: project.publicSlug || project.document.slug,
       title: project.document.title,
@@ -121,6 +121,7 @@ onMounted(load)
 <template>
   <main class="campus-page">
     <section class="campus-hero">
+      <StationArt scene="campus" />
       <div class="hero-copy">
         <span>AFTER HOURS / 校园站点</span>
         <h1>发现一场，<br />适合此刻的活动。</h1>
@@ -139,7 +140,7 @@ onMounted(load)
     </section>
 
     <p v-if="offline" role="status" class="data-origin">
-      活动服务暂时不可用。以下是本机缓存或示例，无法确认实际报名情况。
+      活动服务暂时不可用。以下是本地示例，无法确认实际报名情况。
       <button type="button" @click="load">重新连接</button>
     </p>
     <nav class="line-filter" aria-label="夜行线站点">

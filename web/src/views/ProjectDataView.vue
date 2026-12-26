@@ -294,7 +294,7 @@ function exportStatusLabel(status: string): string {
 
 function exportFileName(job: ExportJob): string {
   const key = job.objectKey?.split('/').slice(-1)[0]
-  return key || `心晴活动参与数据-${formatDateTime(job.createdAt).replace(/\//g, '-')}.csv`
+  return key || `校园活动参与数据-${formatDateTime(job.createdAt).replace(/\//g, '-')}.csv`
 }
 
 async function requestExport(): Promise<void> {
@@ -374,10 +374,10 @@ watch(activeTab, () => {
     <main class="data-dashboard">
       <header class="data-heading">
         <div>
-          <RouterLink class="data-back" to="/projects"><span>←</span>返回心晴运营台</RouterLink>
+          <RouterLink class="data-back" to="/projects"><span>←</span>返回校园运营台</RouterLink>
           <p class="eyebrow">Activity intelligence</p>
           <h1>活动参与数据</h1>
-          <p>{{ project?.document.title || '心理活动' }} · 浏览、参与和导出都在这里完成。</p>
+          <p>{{ project?.document.title || '校园活动' }} · 浏览、参与和导出都在这里完成。</p>
         </div>
         <div class="data-heading-actions">
           <button class="app-button app-button--secondary" type="button" :disabled="loading" @click="refreshCurrentTab">

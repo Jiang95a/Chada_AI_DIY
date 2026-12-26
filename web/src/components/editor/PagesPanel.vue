@@ -77,6 +77,9 @@ function updateCapacity(event: Event): void {
         :key="page.id"
         class="pitem"
         :class="{ 'is-active': page.id === currentPageId }"
+        tabindex="0"
+        :aria-current="page.id === currentPageId ? 'page' : undefined"
+        @keydown.enter.self.prevent="store.selectPage(page.id)"
         @click="store.selectPage(page.id)"
       >
         <span class="pitem__index">{{ String(index + 1).padStart(2, '0') }}</span>
@@ -97,6 +100,7 @@ function updateCapacity(event: Event): void {
           <span class="pitem__meta">{{ ROLE_LABEL[page.role] }} · {{ page.blocks.length }} 个组件</span>
         </span>
         <span class="pitem__acts" @click.stop>
+          <button class="pitem__edit" type="button" @click="startRename(page.id, page.name)">改名</button>
           <button
             type="button"
             class="icon-btn icon-btn--sm"
@@ -115,12 +119,7 @@ function updateCapacity(event: Event): void {
           >
             <Icon name="down" :size="12" />
           </button>
-          <button
-            type="button"
-            class="icon-btn icon-btn--sm"
-            title="复制页面"
-            @click="store.duplicatePage(page.id)"
-          >
+          <button type="button" class="icon-btn icon-btn--sm" title="复制页面" @click="store.duplicatePage(page.id)">
             <Icon name="copy" :size="12" />
           </button>
           <button
@@ -337,6 +336,7 @@ function updateCapacity(event: Event): void {
   transition: opacity 0.14s ease;
 }
 
+.pitem:focus-within .pitem__acts,
 .pitem:hover .pitem__acts,
 .pitem.is-active .pitem__acts {
   opacity: 1;
@@ -385,5 +385,35 @@ function updateCapacity(event: Event): void {
   border-radius: 8px;
   background: #fff;
   cursor: pointer;
+}
+.pitem {
+  flex-wrap: wrap;
+}
+.pitem__acts {
+  display: none;
+  width: 100%;
+  justify-content: space-between;
+}
+.pitem.is-active .pitem__acts,
+.pitem:focus-within .pitem__acts {
+  display: flex;
+  opacity: 1;
+}
+.pitem__edit {
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 13px;
+}
+@media (max-width: 1159px) {
+  .pitem__acts button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .pitem__name,
+  .pitem__rename {
+    font-size: 16px;
+  }
 }
 </style>

@@ -4,7 +4,8 @@ import BaseModal from '@/components/ui/BaseModal.vue'
 import Icon from '@/components/ui/Icon.vue'
 import { useToast } from '@/composables/useToast'
 import {
-  loadTemplateCatalog,
+  loadCreationCatalog,
+  type TemplateKind,
   saveCustomTemplate,
   type SaveCustomTemplateInput,
   type TemplateCatalogItem,
@@ -23,8 +24,12 @@ const emit = defineEmits<{ use: [id: string]; openCreate: [] }>()
 const store = useEditorStore()
 const toast = useToast()
 const templates = ref<TemplateCatalogItem[]>([])
-const activeKind = ref<'wellbeing' | 'career'>('wellbeing')
-const visibleTemplates = computed(() => templates.value.filter((item) => item.kind === activeKind.value))
+const kinds = { general: '通用活动', wellbeing: '心理支持', career: '生涯发展' } as const
+const activeKind = ref<TemplateKind | 'all'>('all')
+const saveKind = ref<TemplateKind>('general')
+const visibleTemplates = computed(() =>
+  activeKind.value === 'all' ? templates.value : templates.value.filter((item) => item.kind === activeKind.value)
+)
 const saveOpen = ref(false)
 const saving = ref(false)
 const templateName = ref('')
@@ -32,8 +37,7 @@ const templateCategory = ref<SaveCustomTemplateInput['category']>('recruitment')
 const templateDescription = ref('')
 
 async function load(): Promise<void> {
-  const all = await loadTemplateCatalog()
-  templates.value = all.filter((template) => template.kind === 'wellbeing' || template.kind === 'career')
+  templates.value = await loadCreationCatalog()
 }
 
 function coverForTemplate(template: TemplateCatalogItem): string {
@@ -51,8 +55,9 @@ function coverForTemplate(template: TemplateCatalogItem): string {
 }
 
 function openSave(): void {
+  saveKind.value = activeKind.value === 'all' ? 'general' : activeKind.value
   templateName.value = `${store.doc.title}模板`.slice(0, 30)
-  templateDescription.value = '从当前心晴活动页面保存，可继续用于新的心理活动。'
+  templateDescription.value = '从当前活动页面保存，可用于新活动。'
   templateCategory.value = guessCategory(store.doc.title)
   saveOpen.value = true
 }
@@ -70,13 +75,15 @@ async function save(): Promise<void> {
   try {
     saveCustomTemplate({
       name: templateName.value,
+      kind: saveKind.value,
       category: templateCategory.value,
       description: templateDescription.value,
       document: store.doc,
     })
+    activeKind.value = saveKind.value
     await load()
     saveOpen.value = false
-    toast.pushToast('当前页面已保存到「我的心晴模板」', 'success')
+    toast.pushToast('当前页面已保存到「我的模板」', 'success')
   } catch (error) {
     toast.pushToast(error instanceof Error ? error.message : '模板保存失败', 'error')
   } finally {
@@ -92,28 +99,32 @@ onMounted(load)
     <button type="button" class="tpl__ai" @click="emit('openCreate')">
       <span class="tpl__ai-icon"><Icon name="spark" :size="18" /></span>
       <span class="tpl__ai-text">
-        <strong>让 AI 根据需求生成</strong>
-        <em>说清活动对象、参与方式和隐私范围</em>
+        <strong>浏览模板库</strong>
+        <em>在大窗口中查看可用模板</em>
       </span>
       <Icon name="chevron" :size="14" class="tpl__ai-arrow" />
     </button>
 
     <button type="button" class="tpl__save" @click="openSave">
       <span><Icon name="copy" :size="15" /></span>
-      <div><strong>保存为心晴模板</strong><small>保留页面、组件和样式，之后可以复用</small></div>
+      <div><strong>保存为模板</strong><small>保留页面、组件和样式，之后可以复用</small></div>
       <Icon name="arrow-right" :size="14" />
     </button>
 
     <p class="tpl__title">
-      心晴模板<span>{{ templates.length }}</span>
+      活动模板<span>{{ visibleTemplates.length }}</span>
     </p>
 
-    <div class="tpl__kinds">
-      <button type="button" :class="{ 'is-active': activeKind === 'wellbeing' }" @click="activeKind = 'wellbeing'">
-        心理活动
-      </button>
-      <button type="button" :class="{ 'is-active': activeKind === 'career' }" @click="activeKind = 'career'">
-        生涯发展
+    <div class="tpl__kinds" role="group" aria-label="模板方向">
+      <button type="button" :aria-pressed="activeKind === 'all'" @click="activeKind = 'all'">全部</button>
+      <button
+        v-for="(label, kind) in kinds"
+        :key="kind"
+        type="button"
+        :aria-pressed="activeKind === kind"
+        @click="activeKind = kind"
+      >
+        {{ label }}
       </button>
     </div>
 
@@ -127,7 +138,7 @@ onMounted(load)
         <img class="tcard__image" :src="coverForTemplate(template)" alt="" loading="lazy" decoding="async" />
         <Icon :name="template.icon" :size="22" />
         <span class="tcard__scene">{{ template.scene }}</span>
-        <span v-if="template.source === 'custom'" class="tcard__custom">我的心晴模板</span>
+        <span v-if="template.source === 'custom'" class="tcard__custom">我的模板</span>
       </div>
       <div class="tcard__body">
         <p class="tcard__name">{{ template.name }}</p>
@@ -140,8 +151,8 @@ onMounted(load)
 
     <BaseModal
       :open="saveOpen"
-      title="保存为我的心晴模板"
-      subtitle="保存当前页面结构、组件内容和样式，下次可直接复用于心理活动。"
+      title="保存为我的模板"
+      subtitle="保存当前页面结构、组件内容和样式，下次可直接复用于活动。"
       :width="520"
       @close="saveOpen = false"
     >
@@ -151,23 +162,24 @@ onMounted(load)
           <input v-model="templateName" maxlength="30" placeholder="例如：心理协会招新标准模板" />
         </label>
         <label>
+          <span>模板方向</span>
+          <select v-model="saveKind">
+            <option v-for="(label, kind) in kinds" :key="kind" :value="kind">{{ label }}</option>
+          </select>
+        </label>
+        <label>
           <span>模板分类</span>
           <select v-model="templateCategory">
-            <option value="recruitment">心理社团招新</option>
-            <option value="registration">心晴活动</option>
-            <option value="vote">心理知识问答</option>
-            <option value="checkin">自我关怀打卡</option>
-            <option value="other">其他心理活动</option>
+            <option value="recruitment">社团招新</option>
+            <option value="registration">活动报名</option>
+            <option value="vote">投票与问答</option>
+            <option value="checkin">打卡挑战</option>
+            <option value="other">其他活动</option>
           </select>
         </label>
         <label>
           <span>模板说明</span>
-          <textarea
-            v-model="templateDescription"
-            rows="3"
-            maxlength="120"
-            placeholder="简单说明这个模板适合哪类心理活动"
-          />
+          <textarea v-model="templateDescription" rows="3" maxlength="120" placeholder="简单说明这个模板适合哪类活动" />
         </label>
         <div class="save-template-summary">
           <Icon name="layers" :size="16" />
@@ -240,7 +252,7 @@ onMounted(load)
 
 .tpl__ai-text em {
   font-style: normal;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--ink-500);
 }
@@ -290,12 +302,12 @@ onMounted(load)
 }
 
 .tpl__save strong {
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .tpl__save small {
   color: var(--ink-400);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .tpl__save > svg {
@@ -307,7 +319,7 @@ onMounted(load)
   align-items: center;
   gap: 6px;
   margin: 16px 0 9px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--ink-400);
@@ -325,16 +337,16 @@ onMounted(load)
 }
 
 .tpl__kinds button {
-  min-height: 28px;
+  min-height: 38px;
   border: 0;
   border-radius: 7px;
   color: var(--ink-500);
   background: transparent;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
-.tpl__kinds button.is-active {
+.tpl__kinds button[aria-pressed='true'] {
   color: var(--brand-700);
   background: #fff;
   box-shadow: var(--shadow-sm);
@@ -401,7 +413,7 @@ onMounted(load)
   padding: 3px 8px;
   border-radius: 99px;
   background: rgba(255, 255, 255, 0.2);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   backdrop-filter: blur(6px);
 }
@@ -415,7 +427,7 @@ onMounted(load)
   border-radius: 99px;
   color: #fff;
   background: rgb(0 0 0 / 28%);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   backdrop-filter: blur(5px);
 }
@@ -436,7 +448,7 @@ onMounted(load)
 
 .tcard__tagline {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ink-500);
 }
 
@@ -447,7 +459,7 @@ onMounted(load)
 
 .tpl__hint {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
   color: var(--ink-400);
 }
@@ -465,7 +477,7 @@ onMounted(load)
 
 .save-template-form label > span {
   color: var(--ink-600);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
 }
 
@@ -480,7 +492,7 @@ onMounted(load)
   color: var(--ink-800);
   background: #fff;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .save-template-form input:focus,
@@ -503,7 +515,7 @@ onMounted(load)
   border-radius: 9px;
   color: var(--ink-500);
   background: var(--ink-50);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .save-template-summary span {
@@ -513,5 +525,16 @@ onMounted(load)
 
 .save-template-summary span:last-child {
   border-right: 0;
+}
+@media (max-width: 1159px) {
+  .tpl__kinds button,
+  .tcard__btn {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .save-template-form :is(input, select, textarea) {
+    min-height: 44px;
+    font-size: 16px;
+  }
 }
 </style>
