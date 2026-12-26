@@ -56,7 +56,7 @@ export const places = [
     match: /成长|记录|轨迹|博物馆|记忆|回看/,
     objects: [
       ['展柜', '打开个人轨迹', '/trace'],
-      ['照片墙', '体验分支回看', '/experience?demo=1'],
+      ['照片墙', '翻开成长手账', '/journal'],
     ],
   },
   {
@@ -65,7 +65,7 @@ export const places = [
     clue: '先起草活动，再用四种参与方式检查报名条件。',
     match: /智能|策划|ai|发布|组织|创建|工坊|沙盘|报名/i,
     objects: [
-      ['电脑', 'AI 创建活动 · 需登录', '/ai'],
+      ['电脑', '打开 AI 画布 · 需登录', '/canvas'],
       ['机械台', '试跑报名沙盘', '/experience'],
     ],
   },

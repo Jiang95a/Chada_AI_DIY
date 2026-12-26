@@ -2,6 +2,24 @@ import type { RouteRecordRaw } from 'vue-router'
 import PublicLayout from '@/layouts/PublicLayout.vue'
 export const publicRoutes: RouteRecordRaw[] = [
   {
+    path: '/room',
+    name: 'room',
+    component: () => import('@/views/RoomView.vue'),
+    meta: { public: true, surface: 'public' },
+  },
+  {
+    path: '/journal',
+    name: 'journal',
+    component: () => import('@/views/JournalView.vue'),
+    meta: { public: true, surface: 'public' },
+  },
+  {
+    path: '/desk',
+    name: 'desk',
+    component: () => import('@/views/DeskView.vue'),
+    meta: { public: true, surface: 'public' },
+  },
+  {
     path: '/',
     component: PublicLayout,
     meta: { public: true, surface: 'public' },

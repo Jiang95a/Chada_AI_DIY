@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { scripts, alternative, continueScene, practice, type Epilogue } from '@/services/theatre'
 import { getAccessToken } from '@/services/http'
 
+import KeepTicket from '@/components/public/KeepTicket.vue'
 const props = defineProps<{ mapOpen: boolean; offlineDemo?: boolean; club?: boolean }>()
 const emit = defineEmits<{ navigate: [page: '成长图' | '情景剧场']; explored: [count: number] }>()
 type Route = { scene: number; branch: number; end: number }
@@ -123,6 +124,15 @@ async function generate(mode: 'rewrite' | 'continue') {
           </template>
           <template v-else>
             <strong>这条对话已记入成长图</strong>
+            <KeepTicket
+              v-if="!offlineDemo"
+              :ticket="{
+                kind: 'theatre',
+                id: 'theatre:' + scene.name,
+                title: scene.name + ' · 情景练习',
+                url: '/experience?visit=theatre',
+              }"
+            />
             <div v-if="!extra" class="extras">
               <small v-if="!offlineDemo && getAccessToken()"
                 >选择 AI 功能时，仅发送此路径的预设对白。加练不计入成长图。</small

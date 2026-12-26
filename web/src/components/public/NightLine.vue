@@ -229,6 +229,11 @@ function select(i: number) {
       </div>
       <RouterLink class="prime" to="/sky">乘缆车去 3D 校园 ↗</RouterLink>
     </div>
+    <nav class="spaces" aria-label="三大空间">
+      <RouterLink to="/sky"><b>01</b> 探索世界 <small>云上群岛 ↗</small></RouterLink>
+      <RouterLink to="/room"><b>02</b> 个人世界 <small>宿舍与手账 ↗</small></RouterLink>
+      <RouterLink to="/desk"><b>03</b> 创造世界 <small>创作桌面 ↗</small></RouterLink>
+    </nav>
     <div class="links">
       <RouterLink :to="`/campus?line=${stop.line}`">本站活动</RouterLink
       ><RouterLink to="/campus">全部校园活动</RouterLink><RouterLink to="/experience?demo=1">开始探索 →</RouterLink
@@ -535,6 +540,54 @@ function select(i: number) {
   }
   .swing {
     animation: none;
+  }
+}
+.spaces {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 990px;
+  margin: 32px auto 0;
+  padding: 0 20px;
+  gap: 10px;
+}
+.spaces a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 8px;
+  border-top: 1px solid #fff0cf50;
+  font-size: 16px;
+}
+.spaces a:hover {
+  background: #ffffff0d;
+}
+.spaces b {
+  color: var(--glow);
+  font: 700 13px monospace;
+}
+.spaces small {
+  margin-left: auto;
+  color: #d2c6b7;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .spaces {
+    padding: 0 10px;
+    gap: 5px;
+    margin-top: 15px;
+  }
+  .spaces a {
+    display: grid;
+    gap: 3px;
+    font-size: 14px;
+    padding: 8px 3px;
+  }
+  .spaces small {
+    margin: 0;
+    font-size: 11px;
+  }
+  .line .links {
+    flex-wrap: wrap;
   }
 }
 </style>

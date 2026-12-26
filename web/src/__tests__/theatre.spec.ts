@@ -4,6 +4,7 @@ import TheatreJourney from '@/components/TheatreJourney.vue'
 import { scripts, parseAlternative, parseEpilogue, practice, continueScene } from '@/services/theatre'
 import { getAccessToken } from '@/services/http'
 import { askAgent, type AgentReply } from '@/services/agent'
+vi.mock('@/components/public/KeepTicket.vue', () => ({ default: { template: '<span />' } }))
 vi.mock('@/services/http', () => ({ getAccessToken: vi.fn() }))
 vi.mock('@/services/agent', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/agent')>()),

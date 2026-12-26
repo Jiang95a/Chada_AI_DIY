@@ -5,6 +5,7 @@ import { places, locate, lights, type Light } from '@/world/places'
 import { getAccessToken } from '@/services/http'
 import { askAgent, extractJson } from '@/services/agent'
 import { hasCareWords } from '@/services/traceParser'
+import ArrivalFilm from '@/components/public/ArrivalFilm.vue'
 const route = useRoute(),
   router = useRouter()
 const canvas = ref<HTMLCanvasElement>(),
@@ -52,7 +53,18 @@ async function start() {
     flat()
   }
 }
-onMounted(start)
+const arrival = ref(false)
+onMounted(() => {
+  if (!paused.value && index.value < 0 && typeof window.matchMedia === 'function') {
+    try {
+      arrival.value = !sessionStorage.getItem('xy:arrival')
+      sessionStorage.setItem('xy:arrival', '1')
+    } catch {
+      /* no storage: skip intro */
+    }
+  }
+  void start()
+})
 onBeforeUnmount(() => {
   closed = true
   version++
@@ -129,8 +141,10 @@ async function guide(online = false) {
 </script>
 <template>
   <main class="campus3d" :data-time="mode" @keydown.esc="go(-1)">
+    <ArrivalFilm v-if="arrival" @done="arrival = false" />
     <header>
       <RouterLink to="/">← 夜行线</RouterLink>
+      <div class="clock"><RouterLink to="/room">我的宿舍</RouterLink><RouterLink to="/desk">创作桌面</RouterLink></div>
       <div class="clock">
         <button v-for="m in lights" :key="m" :aria-pressed="m === mode" @click="mode = m">{{ m }}</button>
       </div>

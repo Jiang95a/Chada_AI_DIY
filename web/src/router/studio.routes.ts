@@ -2,6 +2,7 @@ import type { RouteRecordRaw } from 'vue-router'
 const studioMeta = { surface: 'studio' as const }
 
 export const studioRoutes: RouteRecordRaw[] = [
+  { path: '/canvas', name: 'creation-canvas', component: () => import('@/views/CanvasView.vue'), meta: studioMeta },
   {
     path: '/projects/new',
     name: 'new-project',

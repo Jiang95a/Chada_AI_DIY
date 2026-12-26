@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue'
+import KeepTicket from '@/components/public/KeepTicket.vue'
 const paper = ref<HTMLCanvasElement>()
 const title = ref('天台放映会'),
   caption = ref('周五 19:30   /   图书馆天台'),
@@ -95,7 +96,15 @@ function save() {
       </div>
       <button @click="seed = (seed + 1) % 3">换一版构图 ↻</button
       ><button class="save" @click="save">保存 PNG · 1080 × 1440</button
-      ><RouterLink to="/campus?line=art">发现创作活动 ↗</RouterLink>
+      ><KeepTicket
+        :ticket="{
+          kind: 'poster',
+          id: `poster:${title.trim()}:${palette}:${seed}`,
+          title: title.trim() || '未命名海报',
+          url: '/print',
+        }"
+      />
+      <RouterLink to="/campus?line=art">发现创作活动 ↗</RouterLink>
     </section>
   </main>
 </template>

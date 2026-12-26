@@ -85,6 +85,8 @@ const operationNavItems = [
 ]
 
 const toolNavItems = [
+  { href: '/desk', label: '创作桌面', icon: 'grid' },
+  { href: '/canvas', label: 'AI 画布', icon: 'layers' },
   { href: '/projects/new', label: '页面工坊', icon: 'plus' },
   { href: '/templates', label: '模板库', icon: 'grid' },
   { href: '/ai', label: 'AI 助手', icon: 'wand' },

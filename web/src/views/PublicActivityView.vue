@@ -28,6 +28,7 @@ import {
 import { ApiError } from '@/services/http'
 import type { Doc } from '@/types/editor'
 
+import KeepTicket from '@/components/public/KeepTicket.vue'
 const route = useRoute()
 const router = useRouter()
 const editorStore = useEditorStore()
@@ -41,6 +42,7 @@ const consentAccepted = ref(false)
 const consentId = ref('')
 const formError = ref('')
 const hasSubmitted = ref(false)
+const privacyKnown = ref(false)
 const feedbackChoice = ref('')
 const feedbackNote = ref('')
 const feedbackSaved = ref(false)
@@ -196,7 +198,9 @@ async function loadActivity() {
     remoteDocument.value = result.document
     remoteActivity.value = result.activity
     try {
-      privacy.value = normalizeActivityPrivacy(await getPublicPrivacy(requested))
+      const settings = await getPublicPrivacy(requested)
+      privacy.value = normalizeActivityPrivacy(settings)
+      privacyKnown.value = settings?.privacyMode === 'real_name'
     } catch {
       privacy.value = defaultActivityPrivacy()
     }
@@ -474,6 +478,10 @@ function goBack(): void {
     <EchoNote v-if="document && publicState === 'ready'" :slug="slug" />
     <section v-if="hasSubmitted" class="activity-feedback">
       <div>
+        <KeepTicket
+          v-if="privacyKnown && document"
+          :ticket="{ kind: 'activity', id: 'activity:' + slug, title: document.title, url: '/p/' + slug }"
+        />
         <span>活动后的轻量反馈</span>
         <h3>这次参与，对你来说怎么样？</h3>
         <p>不评价心理状态，只帮助组织者把下一次活动做得更好。</p>
