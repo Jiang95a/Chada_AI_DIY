@@ -3,8 +3,8 @@ import { computed, ref, watch } from 'vue'
 import { scripts, alternative, continueScene, practice, type Epilogue } from '@/services/theatre'
 import { getAccessToken } from '@/services/http'
 
-const props = defineProps<{ mapOpen: boolean }>()
-const emit = defineEmits<{ navigate: [page: '成长图' | '情景剧场'] }>()
+const props = defineProps<{ mapOpen: boolean; offlineDemo?: boolean }>()
+const emit = defineEmits<{ navigate: [page: '成长图' | '情景剧场']; explored: [count: number] }>()
 type Route = { scene: number; branch: number; end: number }
 const current = ref(0)
 const first = ref<number>()
@@ -44,6 +44,7 @@ function finish(e: number) {
   open(current.value, b, e)
   if (!history.value.some((p) => p.scene === current.value && p.branch === b && p.end === e))
     history.value.push({ scene: current.value, branch: b, end: e })
+  emit('explored', history.value.length)
 }
 function localPractice() {
   resetExtra()
@@ -123,10 +124,13 @@ async function generate(mode: 'rewrite' | 'continue') {
           <template v-else>
             <strong>这条对话已记入成长图</strong>
             <div v-if="!extra" class="extras">
-              <small v-if="getAccessToken()">选择 AI 功能时，仅发送此路径的预设对白。加练不计入成长图。</small>
+              <small v-if="!offlineDemo && getAccessToken()"
+                >选择 AI 功能时，仅发送此路径的预设对白。加练不计入成长图。</small
+              >
+              <small v-else-if="offlineDemo">本次使用预设对白，不调用模型。加练不计入成长图。</small>
               <small v-else>加练不计入成长图。登录后还可用 AI 续写或改写对白。</small>
               <button @click="localPractice">预设加练</button>
-              <template v-if="getAccessToken()">
+              <template v-if="!offlineDemo && getAccessToken()">
                 <button :disabled="!!busy" @click="generate('continue')">
                   {{ busy === 'continue' ? '续写中…' : 'AI 续写一幕' }}
                 </button>

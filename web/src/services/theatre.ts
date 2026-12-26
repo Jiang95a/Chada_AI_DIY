@@ -166,11 +166,15 @@ async function request(scene: Script, branch: Branch, line: string, mode: 'rewri
     JSON.stringify(turns)
   const answer = await askAgent(prompt, { timeoutMs: 25000 })
   if (answer.flags.length || answer.toolCalls.length) throw Error('unexpected output')
-  return answer.reply
+  return answer
 }
 export async function alternative(scene: Script, branch: Branch, line: string) {
-  return parseAlternative(await request(scene, branch, line, 'rewrite'))
+  return parseAlternative((await request(scene, branch, line, 'rewrite')).reply)
+}
+export async function runContinuation(scene: Script, branch: Branch, line: string) {
+  const answer = await request(scene, branch, line, 'continue')
+  return { script: parseEpilogue(answer.reply), execution: answer.execution }
 }
 export async function continueScene(scene: Script, branch: Branch, line: string) {
-  return parseEpilogue(await request(scene, branch, line, 'continue'))
+  return (await runContinuation(scene, branch, line)).script
 }

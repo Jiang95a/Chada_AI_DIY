@@ -10,6 +10,7 @@ import { buildPlanPrompt, localDoc, normalizePlan, parsePlanFromText, planToDoc 
 import type { AgentReply } from '@/services/agent'
 import { hasCareWords } from '@/services/traceParser'
 import WorkflowReceipt from '@/components/studio/WorkflowReceipt.vue'
+import ModelCheck from '@/components/studio/ModelCheck.vue'
 import type { Doc } from '@/types/editor'
 
 const EXAMPLES = [
@@ -289,6 +290,7 @@ onMounted(async () => {
               </li>
             </ol>
           </article>
+          <ModelCheck />
           <article class="ai-guide-note">
             <Icon name="wand" :size="18" />
             <div>

@@ -5,7 +5,7 @@ import { assess, relax, roles, explain } from '@/services/rehearsal'
 import { getAccessToken } from '@/services/http'
 import Icon from '@/components/ui/Icon.vue'
 const props = defineProps<{ pages: Page[]; title: string; demo?: boolean }>()
-const emit = defineEmits<{ apply: [Page[]] }>()
+const emit = defineEmits<{ apply: [Page[]]; tested: [count: number] }>()
 const result = computed(() => assess(props.pages))
 const changed = computed(() => relax(props.pages, result.value.edits))
 const after = computed(() => assess(changed.value))
@@ -29,7 +29,10 @@ function pause() {
 function tick() {
   if (done.value) step.value = 0
   step.value++
-  if (done.value) pause()
+  if (done.value) {
+    pause()
+    if (!preview.value) emit('tested', result.value.count)
+  }
 }
 function manual() {
   pause()
