@@ -8,7 +8,7 @@ const stops = [
     x: 225,
     y: 321,
     desc: '从一场初见开始，试试怎么加入一群陌生人。',
-    action: '去社团初见',
+    action: '体验社团初见',
     url: '/experience?visit=theatre&scene=club',
     ink: '#ffb25c',
     sky: '#664589',
@@ -20,7 +20,7 @@ const stops = [
     x: 563,
     y: 258,
     desc: '调两种油墨，做一张能带走的校园海报。',
-    action: '开一台印刷机',
+    action: '制作活动海报',
     url: '/print',
     ink: '#ff805c',
     sky: '#a14766',
@@ -32,7 +32,7 @@ const stops = [
     x: 888,
     y: 191,
     desc: '实习、竞赛、项目组，看看校园里的下一次机会。',
-    action: '找生涯活动',
+    action: '浏览生涯活动',
     url: '/campus?line=career',
     ink: '#8ce9df',
     sky: '#1a667d',
@@ -230,7 +230,7 @@ function select(i: number) {
       <RouterLink class="prime" to="/sky">乘缆车去 3D 校园 ↗</RouterLink>
     </div>
     <nav class="spaces" aria-label="三大空间">
-      <RouterLink to="/sky"><b>01</b> 探索世界 <small>云上群岛 ↗</small></RouterLink>
+      <RouterLink to="/sky"><b>01</b> 探索世界 <small>云上校园 ↗</small></RouterLink>
       <RouterLink to="/room"><b>02</b> 个人世界 <small>宿舍与手账 ↗</small></RouterLink>
       <RouterLink to="/desk"><b>03</b> 创造世界 <small>创作桌面 ↗</small></RouterLink>
     </nav>

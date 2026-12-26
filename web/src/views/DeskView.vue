@@ -47,10 +47,10 @@ const results = computed(() =>
   projects.projects.filter((p) => p.document.title.toLowerCase().includes(query.value.trim().toLowerCase()))
 )
 const shortcuts = [
-  ['画布', '/canvas', '在一张图上推演活动', '01'],
-  ['模板', '/templates', '从多领域模板开始', '02'],
-  ['印刷', '/print', '做一张可下载的海报', '03'],
-  ['沙盘', '/experience', '模拟四种报名方式', '04'],
+  ['AI 创作画布', '/canvas', '从需求到报名页', '01'],
+  ['活动模板', '/templates', '按活动类型选模板', '02'],
+  ['印刷工坊', '/print', '做一张可下载的海报', '03'],
+  ['报名沙盘', '/experience', '模拟四种报名方式', '04'],
 ] as const
 function show(i: number) {
   const w = windows.value[i]!
@@ -102,7 +102,7 @@ watch(
     <header>
       <RouterLink to="/">心屿同行　/　创造世界</RouterLink>
       <div>
-        <RouterLink to="/sky">探索群岛</RouterLink><RouterLink to="/room">个人宿舍</RouterLink
+        <RouterLink to="/sky">云上校园</RouterLink><RouterLink to="/room">我的宿舍</RouterLink
         ><RouterLink :to="signedIn ? '/projects' : '/login?redirect=/desk'">{{
           signedIn ? '运营台' : '登录'
         }}</RouterLink>
@@ -159,7 +159,7 @@ watch(
           <template v-if="w.id === 0"
             ><small>STUDIO　/　01</small>
             <h1>把想法变成一场活动。</h1>
-            <p>用画布排演整条路线，或者直接选一件事开始。</p>
+            <p>从零策划一场活动，或直接选择工具。</p>
             <div class="launch">
               <RouterLink v-for="[name, url, note, num] in shortcuts" :key="url" :to="url"
                 ><b>{{ num }}</b
@@ -169,7 +169,7 @@ watch(
             <RouterLink class="row" v-if="signedIn && files[0]" :to="{ path: '/canvas', query: { board: files[0].id } }"
               >继续编辑 · {{ files[0].name }} ↗</RouterLink
             >
-            <p v-if="!signedIn">画布、模板和项目管理需要登录。印刷与沙盘免登录。</p>
+            <p v-if="!signedIn">登录后可使用画布、模板和项目管理。印刷工坊和报名沙盘可直接体验。</p>
             <RouterLink class="link" to="/projects/new">新建活动 →</RouterLink></template
           >
           <template v-else-if="w.id === 3"

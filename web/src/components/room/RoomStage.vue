@@ -127,8 +127,8 @@ onBeforeUnmount(flat)
     <button class="hot lamp" :style="pins?.lamp" :aria-pressed="decor.lamp" @click="$emit('lamp')">
       <Icon name="zap" />{{ decor.lamp ? '关灯' : '开灯' }}
     </button>
-    <RouterLink class="hot desk" :style="pins?.desk" to="/desk"><Icon name="monitor" />工作台</RouterLink>
-    <RouterLink class="hot journal" :style="pins?.journal" to="/journal"><Icon name="file" />手帐</RouterLink>
+    <RouterLink class="hot desk" :style="pins?.desk" to="/desk"><Icon name="monitor" />创作桌面</RouterLink>
+    <RouterLink class="hot journal" :style="pins?.journal" to="/journal"><Icon name="file" />手账</RouterLink>
     <button class="hot island" :style="pins?.island" @click="$emit('island')"><Icon name="spark" />成长岛</button>
   </section>
 </template>

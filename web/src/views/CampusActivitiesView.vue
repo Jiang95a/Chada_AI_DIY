@@ -128,7 +128,7 @@ onMounted(load)
         <p>找一个能一起做点事的社团，投一场比赛，或来看看同学们的作品。</p>
         <div>
           <RouterLink to="/resources"><Icon name="help" :size="15" />先看看心理资源</RouterLink>
-          <RouterLink to="/experience">体验活动沙盘</RouterLink>
+          <RouterLink to="/experience">体验报名沙盘</RouterLink>
         </div>
       </div>
       <div class="hero-motif" aria-hidden="true">

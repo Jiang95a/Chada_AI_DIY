@@ -173,7 +173,7 @@ async function create() {
 <template>
   <main class="island-flow">
     <nav>
-      <RouterLink to="/desk">← 工作台</RouterLink>
+      <RouterLink to="/desk">← 创作桌面</RouterLink>
       <div class="brand">
         <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
           <circle cx="22" cy="16" r="11" fill="#ff9679" />
@@ -187,7 +187,7 @@ async function create() {
         </svg>
         <div>
           <small>心屿同行　/　STUDIO</small>
-          <h1>AI 无限画布</h1>
+          <h1>AI 创作画布</h1>
         </div>
       </div>
       <span class="summary" aria-live="polite">{{
@@ -209,7 +209,7 @@ async function create() {
       <button :disabled="locked || cursor >= history.length - 1" @click="step(cursor + 1)">↷ 重做</button>
       <button :disabled="locked" @click="openPanel('history')">版本 {{ history.length }}</button>
       <button class="accent" :disabled="locked || blocked || !brief.trim()" @click="openPanel('generate')">
-        ✦ AI 整案
+        ✦ AI 生成活动方案
       </button>
       <button :disabled="locked || !current || blocked" @click="modal = 'copy'">局部改写</button>
     </div>
@@ -399,7 +399,7 @@ async function create() {
         >
       </template>
       <template v-if="modal === 'generate'">
-        <h2>AI 整案规划</h2>
+        <h2>AI 生成活动方案</h2>
         <p>只发送下列需求和已连接的创作要求。不会上传已有页面、票根或报名数据。可能产生模型费用。</p>
         <pre
           >{{ brief }}
@@ -445,7 +445,7 @@ async function create() {
               }
             "
           >
-            采用候选并重新预演
+            采用此方案并重新预演
           </button>
           <button
             @click="

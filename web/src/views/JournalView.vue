@@ -61,9 +61,9 @@ function printPage() {
 <template>
   <main class="journal">
     <header>
-      <RouterLink to="/room">← 回到小屋</RouterLink>
+      <RouterLink to="/room">← 我的宿舍</RouterLink>
       <span>心屿同行 <b>✦</b> 夜行线</span>
-      <RouterLink to="/sky">去星空 ↗</RouterLink>
+      <RouterLink to="/sky">云上校园 ↗</RouterLink>
     </header>
     <div class="book">
       <aside>

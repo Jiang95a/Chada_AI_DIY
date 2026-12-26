@@ -196,22 +196,22 @@ async function guide(online = false) {
       <div class="guide">
         <div>
           <strong>屿鲸　/　{{ place ? '到站啦' : '校园向导' }}</strong>
-          <p>{{ place?.clue ?? '点一座岛，或告诉我你想做什么。' }}</p>
+          <p>{{ place?.clue ?? '选择浮岛，或输入你想做的事。' }}</p>
         </div>
         <div v-if="place" class="actions">
           <RouterLink v-for="o in place.objects" :key="o[0]" :to="destination(o[2])">{{ o[1] }} ↗</RouterLink>
         </div>
         <form v-else @submit.prevent="guide(false)">
-          <input v-model="query" maxlength="100" placeholder="例如：我想做张海报" aria-label="想去哪里" /><button
+          <input v-model="query" maxlength="100" placeholder="例如：我想办一场放映夜" aria-label="想去哪里" /><button
             :disabled="!query.trim()"
           >
-            本机指路</button
+            查找地点</button
           ><button type="button" v-if="getAccessToken()" :disabled="pending || !query.trim()" @click="guide(true)">
-            {{ pending ? '思考中…' : '发送给 AI' }}
+            {{ pending ? '思考中…' : '请 AI 推荐' }}
           </button>
         </form>
       </div>
-      <small v-if="!place && getAccessToken()">仅点击「发送给 AI」才会上传本次输入，请勿填写私人信息。</small>
+      <small v-if="!place && getAccessToken()">仅点击「请 AI 推荐」才会上传本次输入，请勿填写私人信息。</small>
       <p v-if="tip" role="status">{{ tip }} <RouterLink v-if="care" to="/resources">查看支持资源 →</RouterLink></p>
       <nav aria-label="群岛站点">
         <button v-for="(s, i) in places" :key="s.name" :aria-pressed="index === i" @click="go(i)">

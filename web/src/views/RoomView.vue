@@ -155,7 +155,7 @@ function decorate(change: Partial<Decor>) {
             </div>
           </template>
           <p class="empty" v-else>还没有票根。收下第一张海报、剧场或活动票根，桌上的小岛就会长出一棵树。</p>
-          <RouterLink class="trace" to="/trace">查看成长足迹 <Icon name="arrow-right" /></RouterLink>
+          <RouterLink class="trace" to="/trace">我的轨迹 <Icon name="arrow-right" /></RouterLink>
         </section>
       </aside>
     </div>
