@@ -71,6 +71,7 @@ public class InsightService {
         LocalDate start = end.minusDays(days - 1L);
         LocalDateTime since = start.atStartOfDay();
         long sinceMs = since.toInstant(ZoneOffset.UTC).toEpochMilli();
+        long untilMs = end.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli();
 
         List<Map<String, Object>> traceRows =
                 traceMapper.listByUserSince(current.userId(), sinceMs, MAX_TRACES);
@@ -102,20 +103,22 @@ public class InsightService {
                     if (!item.isObject()) {
                         continue;
                     }
-                    long at = item.path("at").asLong(updatedAt);
+                    // SQL 只按整条轨迹的最近更新时间过滤，每个历史事件还需单独核对授权窗口。
+                    // 未标日期的事件不借用更新时间；空摘要也不能借用另一时刻的内容作引文。
+                    long at = item.path("at").asLong(0L);
+                    if (at < sinceMs || at >= untilMs) {
+                        continue;
+                    }
                     List<String> tags = readTags(item.get("tags"));
                     String eventSummary = item.path("summary").asText("");
                     String change = item.path("change").asText("");
-                    if (eventSummary.isBlank()) {
-                        eventSummary = summary;
-                    }
                     events.add(new Dtos.InsightEventDto("activity", slug, title, at,
                             item.path("kind").asText("input"), tags,
                             blankToNull(eventSummary), blankToNull(change)));
                     activity.addTags(tags);
                     countTags(tagCounts, tags);
                 }
-            } else {
+            } else if (updatedAt >= sinceMs && updatedAt < untilMs) {
                 List<String> tags = readTags(payload.get("tags"));
                 String change = textOrNull(payload, "change");
                 events.add(new Dtos.InsightEventDto("activity", slug, title, updatedAt,

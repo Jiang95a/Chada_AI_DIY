@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import GrowthAtlas from '@/components/public/GrowthAtlas.vue'
+import { useAuthStore } from '@/stores/auth'
 import { RouterLink } from 'vue-router'
 import Icon from '@/components/ui/Icon.vue'
 import TracePulseCard from '@/components/public/TracePulseCard.vue'
@@ -28,7 +30,20 @@ const analyzing = ref(false)
 const analysis = ref<InsightAnalyzeResponse | null>(null)
 const analysisFailed = ref(false)
 
-const loggedIn = computed(() => Boolean(getAccessToken()))
+const auth = useAuthStore()
+const loggedIn = computed(() => Boolean(auth.user?.id && getAccessToken()))
+const days = ref(30)
+const atlas = ref<InstanceType<typeof GrowthAtlas>>()
+let revision = 0
+function invalidateReview() {
+  revision++
+  allowQuote.value = false
+  analysis.value = null
+  analysisFailed.value = false
+  analyzing.value = false
+  facts.value = null
+  loading.value = false
+}
 
 /**
  * 让 AI 回看这段时间。
@@ -43,17 +58,20 @@ async function runAnalyze(): Promise<void> {
     toast.pushToast('登录后可以跨设备回看', 'warn')
     return
   }
+  const request = revision
+  atlas.value?.reset()
   analyzing.value = true
   analysisFailed.value = false
   try {
     analysis.value = null
     const consent = allowQuote.value
     allowQuote.value = false
-    analysis.value = await analyzeInsight(30, { allowQuote: consent })
+    const result = await analyzeInsight(days.value, { allowQuote: consent })
+    if (request === revision) analysis.value = result
   } catch {
-    analysisFailed.value = true
+    if (request === revision) analysisFailed.value = true
   } finally {
-    analyzing.value = false
+    if (request === revision) analyzing.value = false
   }
 }
 
@@ -106,7 +124,15 @@ function domainLabel(trace: ParticipantTrace): string {
   return trace.domain === 'career' ? '职规活动' : '心晴活动'
 }
 
+async function locateTrace(activityId: string) {
+  const owner = traceStore.userId
+  changesOnly.value = false
+  await nextTick()
+  if (owner === traceStore.userId) document.getElementById(`my-trace-${activityId}`)?.focus()
+}
+
 function removeItem(activityId: string): void {
+  invalidateReview()
   traceStore.remove(activityId)
   refresh()
   toast.pushToast('这条轨迹已从这台设备删除', 'success')
@@ -114,23 +140,43 @@ function removeItem(activityId: string): void {
 
 function clearAll(): void {
   if (!window.confirm('清除这台设备上的全部轨迹？这个操作不能撤销。')) return
+  invalidateReview()
   traceStore.clearAll()
   refresh()
   toast.pushToast('这台设备上的轨迹已清空', 'success')
 }
 
-onMounted(async () => {
+async function loadPeriod(nextDays: number) {
+  if (nextDays === days.value && facts.value) return
+  days.value = nextDays
+  invalidateReview()
+  if (!loggedIn.value) return
+  const request = revision
   loading.value = true
-  try {
+  const next = await fetchInsightFacts(nextDays)
+  if (request !== revision) return
+  facts.value = next
+  loading.value = false
+}
+
+const syncing = ref(false)
+watch(
+  () => traceStore.userId,
+  async (owner) => {
+    changesOnly.value = false
+    // 恢复登录态时，不提前显示浏览器的访客档案。
+    items.value = !auth.user && getAccessToken() ? [] : traceStore.list()
+    invalidateReview()
+    syncing.value = loggedIn.value
+    if (!loggedIn.value) return
+    void loadPeriod(days.value)
     await traceStore.syncAll()
-    if (getAccessToken()) {
-      facts.value = await fetchInsightFacts(30)
-    }
-  } finally {
+    if (owner !== traceStore.userId) return
     refresh()
-    loading.value = false
-  }
-})
+    syncing.value = false
+  },
+  { immediate: true, flush: 'sync' }
+)
 </script>
 
 <template>
@@ -149,39 +195,56 @@ onMounted(async () => {
       </div>
     </section>
 
-    <TracePulseCard v-if="items.length" :traces="items" :show-link="false" class="trace-pulse" />
+    <GrowthAtlas
+      v-if="items.length || loggedIn"
+      ref="atlas"
+      :key="traceStore.userId"
+      :facts="facts"
+      :traces="items"
+      :days="days"
+      :loading="loading"
+      :logged-in="loggedIn"
+      @period="loadPeriod"
+      @trace="locateTrace"
+    />
+    <TracePulseCard
+      v-if="items.length && analysis?.status !== 'crisis'"
+      :traces="items"
+      :show-link="false"
+      class="trace-pulse"
+    />
 
     <section v-if="facts && factCount" class="trace-facts" aria-label="回看数据底稿">
       <div>
-        <p class="trace-kicker">PERIOD FACTS · 最近 30 天</p>
+        <p class="trace-kicker">PERIOD FACTS · 云端最近 {{ days }} 天</p>
         <h2>这段时间留下的底稿</h2>
         <p>
-          {{ facts.activityCount }} 场活动 · {{ facts.formCount }} 次表单 ·
-          {{ facts.toolRecordCount ?? 0 }} 条工具记录
+          {{ facts.activityCount }} 场活动 · {{ facts.formCount }} 次表单 · {{ facts.toolRecordCount ?? 0 }} 条工具记录
         </p>
       </div>
       <div v-if="topFactTags.length" class="trace-fact-tags">
-        <span v-for="[tag, count] in topFactTags" :key="tag">{{ tag }} <b>{{ count }}</b></span>
+        <span v-for="[tag, count] in topFactTags" :key="tag"
+          >{{ tag }} <b>{{ count }}</b></span
+        >
       </div>
     </section>
 
     <!-- 让 AI 回看：入口状态严格按产品文档（未登录 / 0 条 / 1-2 条 / 正常） -->
-    <section v-if="items.length || facts" class="trace-review" aria-label="让 AI 回看">
+    <section v-if="items.length || loggedIn" class="trace-review" aria-label="让 AI 回看">
       <div class="trace-review-head">
         <div>
           <p class="trace-kicker">REVIEW · 让 AI 回看</p>
           <h2>把这段时间读一遍</h2>
-          <p class="trace-review-hint">默认只分析近 30 天的活动、时间和标签等信息。</p>
+          <p class="trace-review-hint">默认只分析近 {{ days }} 天云端的活动、时间和标签等信息。</p>
           <label v-if="loggedIn && factCount" class="trace-review-hint">
             <input v-model="allowQuote" type="checkbox" :disabled="analyzing" /> 本次也允许模型读取并引用摘要和变化记录
           </label>
         </div>
-        <button v-if="!loggedIn" type="button" class="trace-review-btn" disabled>
-          登录后可跨设备回看
+        <button v-if="!loggedIn" type="button" class="trace-review-btn" disabled>登录后可跨设备回看</button>
+        <button v-else-if="!facts" type="button" class="trace-review-btn" :disabled="loading" @click="loadPeriod(days)">
+          {{ loading ? '正在读取…' : '重新读取云端记录' }}
         </button>
-        <button v-else-if="!factCount" type="button" class="trace-review-btn" disabled>
-          先留下一条记录
-        </button>
+        <button v-else-if="!factCount" type="button" class="trace-review-btn" disabled>先留下一条记录</button>
         <button v-else type="button" class="trace-review-btn" :disabled="analyzing" @click="runAnalyze">
           {{ analyzing ? '正在回看…' : '让 AI 回看这段时间' }}
         </button>
@@ -194,9 +257,14 @@ onMounted(async () => {
           <li v-for="(finding, index) in analysis.insight.findings" :key="index">
             <p>{{ finding.text }}</p>
             <div class="trace-review-evidence">
-              <span v-for="(evidence, eIndex) in finding.evidence" :key="eIndex">
-                {{ evidence.at }} · {{ evidence.activityTitle }}
-              </span>
+              <button
+                v-for="(evidence, eIndex) in finding.evidence"
+                :key="eIndex"
+                type="button"
+                @click="atlas?.locate(evidence)"
+              >
+                {{ evidence.at }} · {{ evidence.activityTitle }} · 查看依据 ↑
+              </button>
             </div>
           </li>
         </ul>
@@ -244,7 +312,7 @@ onMounted(async () => {
       </article>
     </section>
 
-    <section v-if="loading && !items.length" class="trace-empty">
+    <section v-if="syncing && !items.length" class="trace-empty">
       <Icon name="refresh" :size="28" />
       <strong>正在同步你的轨迹</strong>
       <p>如果你登录过，其它设备上留下的记录会在这里出现。</p>
@@ -265,7 +333,13 @@ onMounted(async () => {
 
       <p v-if="!filtered.length" class="trace-none">还没有「改主意」的记录。不是每场活动都要改变什么。</p>
 
-      <article v-for="item in filtered" :key="item.activityId" class="trace-item">
+      <article
+        v-for="item in filtered"
+        :id="`my-trace-${item.activityId}`"
+        :key="item.activityId"
+        class="trace-item"
+        tabindex="-1"
+      >
         <header>
           <time>{{ dateLabel(item.updatedAt) }}</time>
           <span>{{ domainLabel(item) }}</span>
@@ -491,7 +565,12 @@ onMounted(async () => {
   font-size: 13px;
 }
 
+.trace-item:focus {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
 .trace-item {
+  scroll-margin-top: 88px;
   margin-bottom: 12px;
   padding: 18px 20px;
   border: 1px solid var(--line);
@@ -740,9 +819,11 @@ onMounted(async () => {
   gap: 6px;
 }
 
-.trace-review-evidence span {
+.trace-review-evidence button {
+  cursor: pointer;
+  border: 1px solid currentColor;
   font-size: 12px;
-  padding: 2px 8px;
+  padding: 8px 12px;
   border-radius: 999px;
   background: #eef2ff;
   color: #4338ca;

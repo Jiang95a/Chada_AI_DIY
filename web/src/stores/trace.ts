@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
 import { getAccessToken } from '@/services/http'
@@ -25,8 +25,6 @@ const STORAGE_PREFIX = 'diy-campus:trace:v1'
 const DEVICE_KEY = 'diy-campus:device-id'
 
 export type SyncState = 'idle' | 'local' | 'syncing' | 'synced' | 'offline'
-
-const syncTimers = new Map<string, number>()
 
 function deviceIdentity(): string {
   try {
@@ -122,6 +120,32 @@ export const useTraceStore = defineStore('trace', () => {
 
   const auth = useAuthStore()
   const userId = computed(() => auth.user?.id || deviceIdentity())
+  const syncTimers = new Map<string, number>()
+  let generation = 0
+
+  // 账号切换后，即使旧请求最后才完成，也不能写入新账号的缓存或触发延迟上传。
+  function resetSession() {
+    generation++
+    for (const timer of syncTimers.values()) window.clearTimeout(timer)
+    syncTimers.clear()
+    traces.value = {}
+    loaded.value = {}
+    status.value = {}
+    backendDisabled.value = false
+  }
+  watch(userId, resetSession, { flush: 'sync' })
+  function expireSession() {
+    if (!getAccessToken()) auth.user = null
+  }
+  window.addEventListener('auth-expired', expireSession)
+  onScopeDispose(() => {
+    window.removeEventListener('auth-expired', expireSession)
+    resetSession()
+  })
+
+  function canSync() {
+    return !!auth.user?.id && !!getAccessToken() && !backendDisabled.value
+  }
 
   function keyFor(activityId: string): string {
     return `${STORAGE_PREFIX}:${userId.value}:${activityId}`
@@ -164,7 +188,7 @@ export const useTraceStore = defineStore('trace', () => {
   }
 
   function queueSync(activityId: string): void {
-    if (backendDisabled.value || !getAccessToken()) return
+    if (!canSync()) return
     const existing = syncTimers.get(activityId)
     if (existing) window.clearTimeout(existing)
     const timer = window.setTimeout(() => {
@@ -176,9 +200,11 @@ export const useTraceStore = defineStore('trace', () => {
 
   async function sync(activityId: string): Promise<void> {
     const trace = traces.value[activityId]
-    if (!trace || backendDisabled.value) return
+    if (!trace || !canSync()) return
+    const session = generation
     status.value = { ...status.value, [activityId]: 'syncing' }
     const ok = await saveRemoteTrace(trace)
+    if (session !== generation || trace !== traces.value[activityId]) return
     if (ok) {
       status.value = { ...status.value, [activityId]: 'synced' }
     } else {
@@ -196,8 +222,13 @@ export const useTraceStore = defineStore('trace', () => {
     status.value = { ...status.value, [activityId]: local ? 'local' : 'idle' }
     loaded.value = { ...loaded.value, [activityId]: true }
 
-    if (getAccessToken() && !backendDisabled.value) {
+    if (canSync()) {
+      const session = generation
+      const snapshot = traces.value[activityId]
       const remote = await fetchRemoteTrace(activityId)
+      if (session !== generation || snapshot !== traces.value[activityId]) {
+        return traces.value[activityId] ?? emptyTrace(userId.value, activityId, domain)
+      }
       if (remote) {
         const normalized = normalizeTrace(remote, userId.value, activityId, domain)
         if (normalized) {
@@ -208,7 +239,7 @@ export const useTraceStore = defineStore('trace', () => {
             notes: normalized.notes?.length ? normalized.notes : (local?.notes ?? []),
             history: normalized.history?.length ? normalized.history : (local?.history ?? []),
           }
-          if (merged.updatedAt >= base.updatedAt) {
+          if (!local || merged.updatedAt >= base.updatedAt) {
             traces.value = { ...traces.value, [activityId]: merged }
             persist(merged)
             status.value = { ...status.value, [activityId]: 'synced' }
@@ -226,13 +257,12 @@ export const useTraceStore = defineStore('trace', () => {
     return traces.value[activityId] ?? base
   }
 
-  async function applyText(
-    activityId: string,
-    domain: ActivityDomain,
-    text: string
-  ): Promise<ParticipantTrace> {
+  async function applyText(activityId: string, domain: ActivityDomain, text: string): Promise<ParticipantTrace> {
+    const session = generation
     const trace = await load(activityId, domain)
+    if (session !== generation) return emptyTrace(userId.value, activityId, domain)
     const parsed = await ruleParser.parse({ text: text.trim(), trace })
+    if (session !== generation) return emptyTrace(userId.value, activityId, domain)
     const { matchedTags, ...patch } = parsed
     const at = Date.now()
     const history = [
@@ -256,7 +286,9 @@ export const useTraceStore = defineStore('trace', () => {
     domain: ActivityDomain,
     note: { text: string; mood?: string }
   ): Promise<ParticipantTrace> {
+    const session = generation
     const trace = await load(activityId, domain)
+    if (session !== generation) return emptyTrace(userId.value, activityId, domain)
     const tag = {
       content: '写下过一句话',
       source: 'user' as const,
@@ -361,12 +393,13 @@ export const useTraceStore = defineStore('trace', () => {
     } catch {
       /* 忽略 */
     }
-    if (getAccessToken() && !backendDisabled.value) void deleteRemoteTrace(activityId)
+    if (canSync()) void deleteRemoteTrace(activityId)
   }
 
   function clearAll(): void {
     const ids = Object.keys(traces.value)
-    traces.value = {}
+    const shouldSync = canSync()
+    resetSession()
     try {
       const prefix = `${STORAGE_PREFIX}:${userId.value}:`
       const keys: string[] = []
@@ -378,18 +411,22 @@ export const useTraceStore = defineStore('trace', () => {
     } catch {
       /* 忽略 */
     }
-    if (getAccessToken() && !backendDisabled.value) ids.forEach((id) => void deleteRemoteTrace(id))
+    if (shouldSync) ids.forEach((id) => void deleteRemoteTrace(id))
   }
 
   /** 登录后把其它设备上的轨迹拉回本机；返回后调用 list() 即可看到合并结果。 */
   async function syncAll(): Promise<void> {
-    if (!getAccessToken() || backendDisabled.value) return
+    if (!canSync()) return
+    const session = generation
     const remoteList = await fetchRemoteTraceList(50)
     for (const item of remoteList) {
-      const local = traces.value[item.activityId] ?? readLocal(item.activityId)
+      if (session !== generation || !canSync()) return
+      const snapshot = traces.value[item.activityId]
+      const local = snapshot ?? readLocal(item.activityId)
       if (local && local.updatedAt >= item.updatedAt) continue
       const remote = await fetchRemoteTrace(item.activityId)
-      if (!remote) continue
+      if (session !== generation || !canSync()) return
+      if (!remote || traces.value[item.activityId] !== snapshot) continue
       const normalized = normalizeTrace(
         remote,
         userId.value,

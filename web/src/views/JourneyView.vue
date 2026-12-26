@@ -1,10 +1,20 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import RehearsalBoard from '@/components/RehearsalBoard.vue'
 import { examplePages } from '@/services/rehearsal'
 import TheatreJourney from '@/components/TheatreJourney.vue'
 const tabs = ['活动沙盘', '情景剧场', '成长图'] as const
-const tab = ref<(typeof tabs)[number]>('活动沙盘')
+const route = useRoute()
+const router = useRouter()
+const tab = computed<(typeof tabs)[number]>({
+  get: () => (route.query.visit === 'theatre' ? '情景剧场' : route.query.visit === 'map' ? '成长图' : '活动沙盘'),
+  set: (name) => {
+    if (tab.value === name) return
+    const visit = name === '情景剧场' ? 'theatre' : name === '成长图' ? 'map' : undefined
+    void router.replace({ query: { ...route.query, visit } })
+  },
+})
 const sample = ref(examplePages())
 const saved = ref(false)
 function save(pages: typeof sample.value) {

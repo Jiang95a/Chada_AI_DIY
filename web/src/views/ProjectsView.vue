@@ -8,12 +8,13 @@ import { useToast } from '@/composables/useToast'
 import { useProjectStore, type ProjectRecord, type ProjectStatus } from '@/stores/projects'
 import { coverForProject, uniqueCoversForProjects } from '@/utils/projectCover'
 
+import { assess } from '@/services/rehearsal'
 const projectStore = useProjectStore()
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
-const statusFilter = ref<'all' | 'published' | 'draft'>('all')
-const sortMode = ref<'updated' | 'created' | 'title'>('updated')
+const statusFilter = ref<'all' | 'published' | 'draft' | 'review' | 'quiet'>('all')
+const sortMode = ref<'updated' | 'created' | 'title' | 'submissions'>('updated')
 const openMenuId = ref('')
 const actionProjectId = ref('')
 const deleteTarget = ref<ProjectRecord | null>(null)
@@ -117,17 +118,36 @@ const rawSearchQuery = computed(() => {
 })
 const searchQuery = computed(() => rawSearchQuery.value.toLowerCase())
 
+// 仅检查可编辑稿中的报名表，排除没有报名环节的活动；不读取报名者资料。
+const review = computed(() => {
+  const issues = new Map<string, string>()
+  for (const project of projects.value) {
+    if (!['draft', 'published'].includes(project.status)) continue
+    const pages = project.document.pages
+    if (!pages.some((p) => p.blocks.some((b) => b.type === 'form'))) continue
+    const check = assess(pages)
+    if (check.count < 4)
+      issues.set(project.id, check.count === 0 ? '报名表不可达' : `${4 - check.count} 种模拟路径受阻`)
+  }
+  return issues
+})
+const quiet = computed(
+  () => new Set(projects.value.filter((p) => p.status === 'published' && p.submissionCount === 0).map((p) => p.id))
+)
 const filteredProjects = computed(() => {
   const items = projects.value.filter((project) => {
     const statusMatched =
       statusFilter.value === 'all' ||
       (statusFilter.value === 'published' && project.status === 'published') ||
-      (statusFilter.value === 'draft' && project.status === 'draft')
+      (statusFilter.value === 'draft' && project.status === 'draft') ||
+      (statusFilter.value === 'review' && review.value.has(project.id)) ||
+      (statusFilter.value === 'quiet' && quiet.value.has(project.id))
     if (!statusMatched) return false
     if (!searchQuery.value) return true
     const searchable = `${project.title} ${project.type} ${project.statusLabel} ${project.submissions}`.toLowerCase()
     return searchable.includes(searchQuery.value)
   })
+  if (sortMode.value === 'submissions') return [...items].sort((a, b) => b.submissionCount - a.submissionCount)
   if (sortMode.value === 'title') {
     return [...items].sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
   }
@@ -136,7 +156,7 @@ const filteredProjects = computed(() => {
     // 这里做本地二次排序，保证离线/演示模式下行为一致。
     return [...items].sort((a, b) => (b.document.createdAt ?? 0) - (a.document.createdAt ?? 0))
   }
-  return items
+  return [...items].sort((a, b) => b.document.updatedAt - a.document.updatedAt)
 })
 
 const statusCounts = computed(() => ({
@@ -154,8 +174,15 @@ function formatProjectDate(timestamp: number): string {
 }
 
 function toggleSort(): void {
-  // 三态循环：最近更新 → 最近创建 → 名称排序 → 最近更新
-  sortMode.value = sortMode.value === 'updated' ? 'created' : sortMode.value === 'created' ? 'title' : 'updated'
+  // 只在当前项目列表中排序。
+  sortMode.value =
+    sortMode.value === 'updated'
+      ? 'created'
+      : sortMode.value === 'created'
+        ? 'title'
+        : sortMode.value === 'title'
+          ? 'submissions'
+          : 'updated'
 }
 
 function clearSearch(): void {
@@ -267,6 +294,26 @@ async function confirmDelete(): Promise<void> {
           </div>
           <span>{{ statusCounts.all }} 个项目</span>
         </header>
+        <div class="check-queue" v-if="projects.length">
+          <div>
+            <strong>活动巡检</strong
+            ><small
+              >{{ projectStore.remoteError ? '本机缓存或示例' : '当前列表' }} · 仅检查编辑稿，不代表线上版本</small
+            >
+          </div>
+          <button
+            :aria-pressed="statusFilter === 'review'"
+            @click="statusFilter = statusFilter === 'review' ? 'all' : 'review'"
+          >
+            报名待检查 <b>{{ review.size }}</b>
+          </button>
+          <button
+            :aria-pressed="statusFilter === 'quiet'"
+            @click="statusFilter = statusFilter === 'quiet' ? 'all' : 'quiet'"
+          >
+            已发布零提交 <b>{{ quiet.size }}</b>
+          </button>
+        </div>
         <div class="projects-toolbar">
           <div class="project-view-tabs">
             <button :class="{ 'is-active': statusFilter === 'all' }" type="button" @click="statusFilter = 'all'">
@@ -285,7 +332,15 @@ async function confirmDelete(): Promise<void> {
           </div>
           <div class="project-toolbar-actions">
             <button class="project-filter" type="button" @click="toggleSort">
-              {{ sortMode === 'updated' ? '最近更新' : sortMode === 'created' ? '最近创建' : '名称排序' }}
+              {{
+                sortMode === 'updated'
+                  ? '最近更新'
+                  : sortMode === 'created'
+                    ? '最近创建'
+                    : sortMode === 'title'
+                      ? '名称排序'
+                      : '提交数优先'
+              }}
               <Icon name="chevron" :size="13" />
             </button>
           </div>
@@ -360,6 +415,9 @@ async function confirmDelete(): Promise<void> {
                   </div>
                 </div>
               </div>
+              <RouterLink v-if="review.has(project.id)" class="check-link" :to="`/editor/${project.id}`"
+                >编辑稿 · {{ review.get(project.id) }}　去检查 →</RouterLink
+              >
               <div class="project-meta-row">
                 <span class="status-pill" :class="`status-pill--${project.statusTone}`">
                   <span />{{ project.statusLabel }}
@@ -437,6 +495,50 @@ async function confirmDelete(): Promise<void> {
 </template>
 
 <style scoped>
+.check-queue {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.check-queue div {
+  margin-right: auto;
+}
+.check-queue small {
+  display: block;
+  color: var(--ink-600);
+  margin-top: 4px;
+}
+.check-queue button {
+  cursor: pointer;
+  color: var(--primary);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  min-height: 44px;
+}
+.check-queue b {
+  margin-left: 6px;
+}
+.check-queue button[aria-pressed='true'],
+.check-queue button:hover {
+  color: white;
+  background: var(--primary);
+}
+.check-link {
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+  display: block;
+  margin: 8px 0;
+}
+
 .project-card.has-open-menu {
   z-index: 12;
   overflow: visible;

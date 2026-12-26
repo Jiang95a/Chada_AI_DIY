@@ -197,7 +197,9 @@ export function mountIsland(canvas: HTMLCanvasElement, onFrame: (points: number[
   const model = new T.Mesh(geometry, mat)
   world.add(model)
   const anchors = [new T.Vector3(-1.62, 2.35, 0.38), new T.Vector3(1.1, 5.8, -0.42), new T.Vector3(0.23, 0.39, 4.9)]
-  function draw(angle: number) {
+  const target = new T.Vector3(0, 1.35, 0)
+  const offset = camera.position.clone().sub(target)
+  function draw(angle: number, focus = -1, blend = 0) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight
     if (!w || !h) return
@@ -207,8 +209,14 @@ export function mountIsland(canvas: HTMLCanvasElement, onFrame: (points: number[
     if (canvas.width !== dw || canvas.height !== dh) renderer.setSize(dw, dh, false)
     const half = Math.max(4.97, (4.35 * w) / h)
     Object.assign(camera, { left: -half, right: half, top: (half * h) / w, bottom: (-half * h) / w })
-    camera.updateProjectionMatrix()
     world.rotation.y = angle
+    world.updateMatrixWorld()
+    const landmark = anchors[focus]
+    camera.position.copy(target)
+    if (landmark) camera.position.lerp(landmark.clone().applyMatrix4(world.matrixWorld), blend * 0.8)
+    camera.position.add(offset)
+    camera.zoom = 1 + blend * 0.56
+    camera.updateProjectionMatrix()
     renderer.render(scene, camera)
     onFrame(
       anchors.map((pt) => {

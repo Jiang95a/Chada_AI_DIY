@@ -13,6 +13,33 @@ const pins = [
   ['心理资源', '/resources'],
   ['我的轨迹', '/trace'],
 ]
+const stops = [
+  {
+    name: '林间小屋',
+    detail: '走进校园情景剧场，试两种不同的回应。',
+    url: '/experience?visit=theatre',
+    action: '进入剧场',
+  },
+  { name: '海岸灯塔', detail: '需要支持时，先找到一个可以联系的人。', url: '/resources', action: '查看支持资源' },
+  { name: '回声码头', detail: '沿着时间线，回看自己留下的活动记录。', url: '/trace', action: '查看成长航线' },
+]
+const focus = ref(-1)
+let blend = 0
+let moving = 0
+function visit(i: number) {
+  cancelAnimationFrame(moving)
+  stop()
+  focus.value = i
+  const start = performance.now()
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  function tick(now: number) {
+    const t = reduced || i < 0 ? 1 : Math.min(1, (now - start) / 460)
+    blend = i < 0 ? 0 : t * t * (3 - 2 * t)
+    paint()
+    if (t < 1) moving = requestAnimationFrame(tick)
+  }
+  tick(start)
+}
 let stage: ReturnType<typeof mountIsland> | undefined,
   observer: ResizeObserver | undefined,
   disposed = false,
@@ -22,14 +49,14 @@ let pointer: number | undefined,
   start = 0
 function paint() {
   cancelAnimationFrame(frame)
-  frame = requestAnimationFrame(() => stage?.draw(angle))
+  frame = requestAnimationFrame(() => stage?.draw(angle, focus.value, blend))
 }
 function rotate(delta: number) {
   angle = Math.max(-1.15, Math.min(0.86, angle + delta))
   paint()
 }
 function down(e: PointerEvent) {
-  if (pointer !== undefined) return
+  if (pointer !== undefined || focus.value >= 0) return
   pointer = e.pointerId
   start = e.clientX
   canvas.value?.setPointerCapture(pointer)
@@ -63,13 +90,19 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  cancelAnimationFrame(moving)
   cancelAnimationFrame(frame)
   observer?.disconnect()
   stage?.dispose()
 })
 </script>
 <template>
-  <div class="island-stage">
+  <div class="island-stage" :class="{ touring: focus >= 0 }" @keydown.esc="visit(-1)">
+    <div class="tour-nav" aria-label="海岛导览">
+      <button v-for="(s, i) in stops" :key="s.name" :aria-pressed="focus === i" @click="visit(focus === i ? -1 : i)">
+        {{ s.name }}
+      </button>
+    </div>
     <img v-if="!ready" class="still" alt="林间小屋、灯塔和码头" :src="'/island.webp'" />
     <canvas
       ref="canvas"
@@ -84,6 +117,7 @@ onBeforeUnmount(() => {
     />
     <RouterLink
       v-for="(pin, i) in pins"
+      v-show="focus < 0"
       :key="i"
       :to="pin[1]!"
       :style="{ left: points[i]?.[0] + '%', top: points[i]?.[1] + '%' }"
@@ -91,7 +125,13 @@ onBeforeUnmount(() => {
       :class="'pin' + i"
       ><span>{{ pin[0] }} ↗</span></RouterLink
     >
-    <div v-if="ready" class="orbit-controls">
+    <div v-if="stops[focus]" class="stop-card" aria-live="polite">
+      <button @click="visit(-1)">返回全岛</button>
+      <strong>{{ stops[focus]?.name }}</strong>
+      <p>{{ stops[focus]?.detail }}</p>
+      <RouterLink :to="stops[focus]!.url">{{ stops[focus]?.action }} →</RouterLink>
+    </div>
+    <div v-else-if="ready" class="orbit-controls">
       <button aria-label="向左旋转" @click="rotate(-0.32)">↶</button>
       <button aria-label="恢复初始视角" @click="rotate(-0.28 - angle)">复位</button>
       <button aria-label="向右旋转" @click="rotate(0.32)">↷</button>
@@ -99,6 +139,86 @@ onBeforeUnmount(() => {
   </div>
 </template>
 <style scoped>
+.tour-nav,
+.stop-card {
+  position: absolute;
+  z-index: 2;
+  background: #fffffff5;
+  color: #123d49;
+  box-shadow: 0 8px 22px #123d491f;
+}
+.tour-nav {
+  top: 0;
+  left: 0;
+  display: flex;
+  border-radius: 22px;
+  padding: 3px;
+  transform: translateY(-80%);
+}
+.tour-nav button,
+.stop-card button {
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  border: none;
+  border-radius: 20px;
+  background: transparent;
+  color: inherit;
+  min-height: 36px;
+  padding: 0 10px;
+}
+.tour-nav button[aria-pressed='true'],
+.tour-nav button:hover {
+  color: white;
+  background: #105c60;
+}
+.stop-card {
+  bottom: 0;
+  left: 4%;
+  right: 4%;
+  padding: 12px 16px;
+  border-radius: 18px;
+  font-size: 14px;
+}
+.stop-card button {
+  float: right;
+  background: #e4f5ee;
+}
+.stop-card p {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.stop-card a {
+  font-weight: bold;
+  color: #00625c;
+}
+.touring canvas {
+  cursor: default;
+}
+@media (max-width: 820px) {
+  .tour-nav {
+    left: 50%;
+    top: auto;
+    bottom: -49px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  .orbit-controls {
+    bottom: 0 !important;
+    right: 0 !important;
+    transform: none !important;
+  }
+  .orbit-controls button {
+    width: 32px !important;
+    height: 32px !important;
+  }
+  .stop-card {
+    bottom: 0;
+    left: 0;
+    right: 0;
+  }
+}
+
 .island-stage {
   position: relative;
   aspect-ratio: 1.22;
